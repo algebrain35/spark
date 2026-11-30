@@ -14,8 +14,9 @@ import Animated, {
   withTiming
 } from 'react-native-reanimated';
 const SWIPE_THRESHOLD = 100;
-const BATCH_SIZE = 20;
 const PREFETCH_THRESHOLD = 5;
+const API_URL = process.env.EXPO_PUBLIC_API_URL;
+const DEV_TOKEN = process.env.EXPO_PUBLIC_DISCOVERY_DEV_TOKEN;
 
 type Profile = {
   id: string;
@@ -29,25 +30,30 @@ type SwipeDeckProps = {
   profiles: Profile[];
 };
 
-// Temporary profile data for testing until the discovery API is integrated.
-const MOCK_PROFILES: Profile[] = Array.from(
-  { length: 40 },
-  (_, index) => ({
-    id: `mock-${index + 1}`,
-    name: `Test Profile ${index + 1}`,
-    age: 20 + (index % 10),
-    bio: 'Enjoys travelling, music and meeting new people.',
-    distanceKm: (index + 1) * 0.6,
-  })
-);
+// Retrieve a batch of eligible profiles from the Discovery API.
+async function fetchProfiles(excludedIds: string[]): Promise<Profile[]> {
+  if (!API_URL) {
+  throw new Error('Discovery API URL is missing');
+}
 
-async function fetchMockProfiles(batchIndex: number): Promise<Profile[]> {
-  // Simulate network latency to test asynchronous profile loading.
-  await new Promise(resolve => setTimeout(resolve, 500));
+  const query = excludedIds
+    .map(id => `excluded_ids=${encodeURIComponent(id)}`)
+    .join('&');
 
-  const start = batchIndex * BATCH_SIZE;
+  const url = `${API_URL}/discovery/deck${query ? `?${query}` : ''}`;
 
-  return MOCK_PROFILES.slice(start, start + BATCH_SIZE);
+  const response = await fetch(url, {
+    method: 'GET',
+    headers: DEV_TOKEN
+  ? { 'X-Dev-Token': DEV_TOKEN }
+  : {},
+  });
+
+  if (!response.ok) {
+    throw new Error(`Discovery request failed: ${response.status}`);
+  }
+
+  return await response.json();
 }
 
 export default function SwipeDeck({ profiles }: SwipeDeckProps) {
@@ -58,7 +64,6 @@ export default function SwipeDeck({ profiles }: SwipeDeckProps) {
   const translateX = useSharedValue(0);
   const isAnimating = useSharedValue(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [batchIndex, setBatchIndex] = useState(0);
   const [hasMoreProfiles, setHasMoreProfiles] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
@@ -71,53 +76,55 @@ export default function SwipeDeck({ profiles }: SwipeDeckProps) {
     );
   }
 
-  const loadMoreProfiles = useCallback(async () => {
-    if (isFetching.current || !hasMoreProfiles) {
+ const loadMoreProfiles = useCallback(async () => {
+  if (isFetching.current || !hasMoreProfiles) {
+    return;
+  }
+
+  isFetching.current = true;
+  setIsLoading(true);
+  setLoadError(false);
+
+  try {
+    // Exclude all previously loaded profiles from the next batch.
+    const excludedIds = loadedProfiles.map(profile => profile.id);
+
+    console.log('Requesting profiles. Excluded:', excludedIds.length);
+
+    const newProfiles = await fetchProfiles(excludedIds);
+
+    if (newProfiles.length === 0) {
+      setHasMoreProfiles(false);
+      console.log('No more batches available');
       return;
     }
 
-    isFetching.current = true;
-    setIsLoading(true);
-    setLoadError(false);
+    // Filter out duplicate profile IDs before appending the new batch.
+    setLoadedProfiles(prev => {
+      const existingIds = new Set(prev.map(profile => profile.id));
 
-    try {
-      console.log('Requesting batch:', batchIndex);
+      const uniqueProfiles = newProfiles.filter(profile => {
+        if (existingIds.has(profile.id)) {
+          return false;
+        }
 
-      const newProfiles = await fetchMockProfiles(batchIndex);
-
-      if (newProfiles.length === 0) {
-        setHasMoreProfiles(false);
-        console.log('No more batches available');
-        return;
-      }
-      // Filter out duplicate profile IDs before appending the new batch.
-      setLoadedProfiles(prev => {
-        const existingIds = new Set(prev.map(profile => profile.id));
-
-        const uniqueProfiles = newProfiles.filter(profile => {
-          if (existingIds.has(profile.id)) {
-            return false;
-          }
-
-          existingIds.add(profile.id);
-          return true;
-        });
-
-        return [...prev, ...uniqueProfiles];
+        existingIds.add(profile.id);
+        return true;
       });
 
-      setBatchIndex(prev => prev + 1);
+      return [...prev, ...uniqueProfiles];
+    });
 
-      console.log('Received profiles:', newProfiles.length);
+    console.log('Received profiles:', newProfiles.length);
 
-    } catch (error) {
-      console.error('Failed to load profiles:', error);
-      setLoadError(true);
-    } finally {
-      isFetching.current = false;
-      setIsLoading(false);
-    }
-  }, [batchIndex, hasMoreProfiles]);
+  } catch (error) {
+    console.error('Failed to load profiles:', error);
+    setLoadError(true);
+  } finally {
+    isFetching.current = false;
+    setIsLoading(false);
+  }
+}, [loadedProfiles, hasMoreProfiles]);
 
   // Load the initial batch and prefetch more profiles when five or fewer remain.
   useEffect(() => {
