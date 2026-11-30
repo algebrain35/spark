@@ -1,3 +1,4 @@
 fi/*
 __pycache__/
-.env
+.env__pycache__/
+*.pyc
