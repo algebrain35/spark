@@ -23,6 +23,24 @@ from app.db import db
 log = logging.getLogger("spark.chat")
 router = APIRouter()
 
+AFTER_QUERY = """
+    SELECT id, sender_id, body, read_at
+    FROM messages
+    WHERE match_id = $1 AND id > $2
+    ORDER BY id
+    LIMIT 100
+"""
+
+BEFORE_QUERY = """
+    SELECT * FROM (
+        SELECT id, sender_id, body, read_at
+        FROM messages
+        WHERE match_id = $1 AND ($2::uuid IS NULL OR id < $2)
+        ORDER BY id DESC
+        LIMIT 100
+    ) newest
+    ORDER BY id
+"""
 
 @router.websocket("/ws")
 async def chat_socket(ws: WebSocket, token: str):
@@ -55,20 +73,23 @@ async def chat_socket(ws: WebSocket, token: str):
 async def history(
     match_id: UUID,
     after: UUID | None = None,
+    before: UUID | None = None,
     user_id: UUID = Depends(auth.current_user_id),
 ):
     """Initial load (no `after`) and catch-up after a reconnect (`after` = last id the phone has)."""
+    if before is not None and after is not None:
+        raise HTTPException(422, "Use either before or after, not both")
     if await swipes.get_active_partner(match_id, user_id) is None:
-        raise HTTPException(status_code=404)
+        raise HTTPException(404)
 
-    rows = await db.fetch(
-        """
-        SELECT id, sender_id, body, read_at
-        FROM messages
-        WHERE match_id = $1 AND ($2::uuid IS NULL OR id > $2)
-        ORDER BY id
-        LIMIT 100
-        """,
-        match_id, after,
-    )
+    if after is not None:
+        rows = await db.fetch(
+            AFTER_QUERY,
+            match_id, after,
+        )
+    else:
+        rows = await db.fetch(
+            BEFORE_QUERY,
+            match_id, before,
+            )
     return [dict(row) for row in rows]
