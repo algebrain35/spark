@@ -38,5 +38,12 @@ async def authenticate(email: str, password: str) -> UUID | None:
     ok = await asyncio.to_thread(verify_password, row["password_hash"], password)
     return row["id"] if ok else None
 
+
+async def is_active_user(user_id: UUID) -> bool:
+    """True if the account exists and isn't deleted. Other modules use this instead of reading users."""
+    return await db.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL)", user_id
+    )
+
     
     

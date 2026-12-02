@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-from app import auth, chat
+from app import auth, chat, discovery, profiles, swipes
 from app.db import db
 from app.redis_client import r
 from app.settings import DATABASE_URL
@@ -22,11 +22,11 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(auth.router)
+app.include_router(profiles.router)
+app.include_router(discovery.router)
+app.include_router(swipes.router)
 app.include_router(chat.router)
-# app.include_router(profiles.router)
-# app.include_router(discovery.router)
-# app.include_router(swipes.router)
-# app.include_router(safety.router)
+# app.include_router(safety.router)   # block / report / unmatch endpoints: not built yet
 
 
 @app.get("/health")
