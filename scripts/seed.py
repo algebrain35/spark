@@ -31,7 +31,7 @@ import asyncpg
 from argon2 import PasswordHasher
 from dotenv import load_dotenv
 
-SEED_DOMAIN = "seed.spark.test"
+SEED_DOMAIN = "seed.example.com"
 PASSWORD = "password123"
 TIMEZONE = "America/Toronto"
 RADIUS_KM = 10

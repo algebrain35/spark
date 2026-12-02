@@ -1,3 +1,5 @@
-fi/*
-__pycache__/
 .env
+__pycache__/
+*.pyc
+.pytest_cache/
+fi/

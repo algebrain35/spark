@@ -1,157 +1,123 @@
+"""
+Discovery module: builds the deck. It only reads data (spec section 5).
+
+Module boundary exception (D13): the deck is one query across profiles, preferences,
+photos, swipes, matches, blocks and users. D13 proposes read-only views owned by each
+module; for the demo the query reads the tables directly. Writes always go through the
+owning module. At scale: precomputed decks in Redis, then sharding by geographic cell.
+"""
+
 from uuid import UUID
 
 from app.db import db
+from app.profiles import age_on, photo_url
 
-BATCH_SIZE = 20
+BATCH_SIZE = 20          # spec section 5: the app asks for the next batch with 5 cards left
+CANDIDATES = 100
 
-CANDIDATE_QUERY = """
-SELECT
-    p.user_id AS id,
-    p.name,
-    EXTRACT(YEAR FROM age(p.birth_date))::int AS age,
-    p.bio,
-    ST_Distance(p.location, me.location) AS distance_m,
-    incoming.direction AS incoming_direction
-FROM discovery_profiles me
-JOIN discovery_users me_user
-    ON me_user.id = me.user_id
-JOIN discovery_preferences my_pref
-    ON my_pref.user_id = me.user_id
-JOIN discovery_profiles p
-    ON p.user_id <> me.user_id
-JOIN discovery_users u
-    ON u.id = p.user_id
-JOIN discovery_preferences pref
-    ON pref.user_id = p.user_id
-LEFT JOIN discovery_swipes incoming
-    ON incoming.swiper_id = p.user_id
-    AND incoming.swiped_id = me.user_id
-WHERE me.user_id = $1
-    AND me_user.deleted_at IS NULL
-    AND u.deleted_at IS NULL
-    AND p.last_active_at >= now() - interval '30 days'
 
-    -- Both users must satisfy each other's distance preferences.
-    AND ST_DWithin(
-        p.location,
-        me.location,
-        my_pref.max_distance_km * 1000
-    )
-    AND ST_DWithin(
-        p.location,
-        me.location,
-        pref.max_distance_km * 1000
-    )
+class DeckUnavailable(Exception):
+    """The user has no profile or no location yet, so there's nothing to match against."""
 
-    -- Mutual age and gender preferences.
-    AND EXTRACT(YEAR FROM age(p.birth_date))
-        BETWEEN my_pref.min_age AND my_pref.max_age
-    AND EXTRACT(YEAR FROM age(me.birth_date))
-        BETWEEN pref.min_age AND pref.max_age
-    AND p.gender = ANY(my_pref.show_genders)
-    AND me.gender = ANY(pref.show_genders)
 
-    -- Exclude profiles without photos.
-    AND EXISTS (
-        SELECT 1
-        FROM discovery_photos photo
-        WHERE photo.user_id = p.user_id
-    )
-
-    -- Exclude profiles already loaded by the client.
-    AND NOT (p.user_id = ANY($2::uuid[]))
-
-    -- Likes never expire; passes expire after 30 days.
-    AND NOT EXISTS (
-        SELECT 1
-        FROM discovery_swipes s
-        WHERE s.swiper_id = me.user_id
-            AND s.swiped_id = p.user_id
-            AND (
-                s.direction IN ('like', 'super_like')
-                OR s.created_at >= now() - interval '30 days'
-            )
-    )
-
-    -- Exclude matched and previously unmatched users.
-    AND NOT EXISTS (
-        SELECT 1
-        FROM discovery_matches m
-        WHERE m.user_a = LEAST(me.user_id, p.user_id)
-            AND m.user_b = GREATEST(me.user_id, p.user_id)
-    )
-
-    -- Exclude blocks in either direction.
-    AND NOT EXISTS (
-        SELECT 1
-        FROM discovery_blocks b
-        WHERE (
-            b.blocker_id = me.user_id
-            AND b.blocked_id = p.user_id
-        ) OR (
-            b.blocker_id = p.user_id
-            AND b.blocked_id = me.user_id
-        )
-    )
-ORDER BY distance_m, p.user_id
+CANDIDATES_QUERY = """
+WITH me AS (
+    SELECT p.user_id, p.location, p.birth_date, p.gender,
+           pr.min_age, pr.max_age, pr.max_distance_km, pr.show_genders
+    FROM profiles p JOIN preferences pr USING (user_id)
+    WHERE p.user_id = $1
+)
+SELECT c.user_id, c.name, c.birth_date, c.bio,
+       ST_Distance(c.location, me.location) AS distance_m,
+       liked.direction::text AS liked_me
+FROM me
+JOIN profiles c     ON c.user_id <> me.user_id
+JOIN preferences cp ON cp.user_id = c.user_id
+JOIN users u        ON u.id = c.user_id AND u.deleted_at IS NULL
+LEFT JOIN swipes liked
+       ON liked.swiper_id = c.user_id AND liked.swiped_id = me.user_id AND liked.direction <> 'pass'
+WHERE c.location IS NOT NULL
+  -- each within the other's maximum distance
+  AND ST_DWithin(c.location, me.location, LEAST(me.max_distance_km, cp.max_distance_km) * 1000)
+  -- each fits the other's age and gender preferences
+  AND date_part('year', age(c.birth_date))  BETWEEN me.min_age AND me.max_age
+  AND date_part('year', age(me.birth_date)) BETWEEN cp.min_age AND cp.max_age
+  AND c.gender  = ANY (me.show_genders)
+  AND me.gender = ANY (cp.show_genders)
+  -- opened the app in the last 30 days (D11), and has at least one photo
+  AND c.last_active_at > now() - interval '30 days'
+  AND EXISTS (SELECT 1 FROM photos ph WHERE ph.user_id = c.user_id)
+  -- not already liked; not passed in the last 30 days (D7)
+  AND NOT EXISTS (
+      SELECT 1 FROM swipes s
+      WHERE s.swiper_id = me.user_id AND s.swiped_id = c.user_id
+        AND (s.direction <> 'pass' OR s.created_at > now() - interval '30 days'))
+  -- no block either way; never matched (active or unmatched)
+  AND NOT EXISTS (
+      SELECT 1 FROM blocks b
+      WHERE (b.blocker_id = me.user_id AND b.blocked_id = c.user_id)
+         OR (b.blocker_id = c.user_id AND b.blocked_id = me.user_id))
+  AND NOT EXISTS (
+      SELECT 1 FROM matches m
+      WHERE m.user_a = LEAST(me.user_id, c.user_id) AND m.user_b = GREATEST(me.user_id, c.user_id))
+ORDER BY distance_m
+LIMIT $2
 """
 
 
-async def get_deck(
-    user_id: UUID,
-    excluded_ids: list[UUID] | None = None,
-) -> list[dict]:
+def distance_text(metres: float) -> str:
+    """D12: rounded kilometres, never coordinates."""
+    if metres < 1000:
+        return "Less than 1 km away"
+    return f"{round(metres / 1000)} km away"
 
-    candidates = await db.fetch(
-        CANDIDATE_QUERY,
-        user_id,
-        excluded_ids or [],
+
+def order_deck(candidates: list, size: int = BATCH_SIZE) -> list:
+    """
+    D10: Super Likers first; people who liked you at roughly every fourth card; everyone
+    else by distance. Candidates arrive nearest first.
+    """
+    super_likers = [c for c in candidates if c["liked_me"] == "super_like"]
+    likers = [c for c in candidates if c["liked_me"] == "like"]
+    rest = [c for c in candidates if c["liked_me"] is None]
+
+    deck = super_likers[:size]
+    while len(deck) < size and (likers or rest):
+        every_fourth = (len(deck) + 1) % 4 == 0
+        if (every_fourth and likers) or not rest:
+            deck.append(likers.pop(0))
+        else:
+            deck.append(rest.pop(0))
+    return deck
+
+
+async def build_deck(user_id: UUID) -> list[dict]:
+    has_location = await db.fetchval(
+        "SELECT location IS NOT NULL FROM profiles WHERE user_id = $1", user_id)
+    if not has_location:
+        raise DeckUnavailable()
+
+    candidates = await db.fetch(CANDIDATES_QUERY, user_id, CANDIDATES)
+    deck = order_deck(candidates)
+
+    photo_rows = await db.fetch(
+        "SELECT user_id, object_key FROM photos WHERE user_id = ANY($1::uuid[]) ORDER BY user_id, position",
+        [c["user_id"] for c in deck],
     )
+    photos: dict[UUID, list[str]] = {}
+    for row in photo_rows:
+        photos.setdefault(row["user_id"], []).append(photo_url(row["object_key"]))
 
-    # Separate candidates into their deck priority groups.
-    super_likers = []
-    likers = []
-    others = []
-
-    for candidate in candidates:
-        direction = candidate["incoming_direction"]
-
-        if direction == "super_like":
-            super_likers.append(candidate)
-        elif direction == "like":
-            likers.append(candidate)
-        else:
-            others.append(candidate)
-
-    # Super Likers appear first.
-    ordered = super_likers[:BATCH_SIZE]
-
-    # Mix regular likers into roughly every fourth position.
-    while len(ordered) < BATCH_SIZE:
-        if not likers and not others:
-            break
-
-        if likers and (
-            (len(ordered) + 1) % 4 == 0 or not others
-        ):
-            ordered.append(likers.pop(0))
-        else:
-            ordered.append(others.pop(0))
-
-    # Return public card data without precise locations.
     return [
         {
-            "id": str(candidate["id"]),
-            "name": candidate["name"],
-            "age": candidate["age"],
-            "bio": candidate["bio"],
-            "distanceKm": (
-                0 if candidate["distance_m"] < 1000
-                else int(candidate["distance_m"] / 1000 + 0.5)
-            ),
-            "superLiked": (
-                candidate["incoming_direction"] == "super_like"
-            ),
+            "user_id": c["user_id"],
+            "name": c["name"],
+            "age": age_on(c["birth_date"]),
+            "bio": c["bio"],
+            "distance": distance_text(c["distance_m"]),
+            "photos": photos.get(c["user_id"], []),
+            # Only Super Likes are shown (with a star); a regular like is never revealed.
+            "super_liked_you": c["liked_me"] == "super_like",
         }
-        for candidate in ordered
+        for c in deck
     ]
