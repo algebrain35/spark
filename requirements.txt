@@ -1,0 +1,8 @@
+fastapi[standard]
+asyncpg
+redis
+argon2-cffi
+pyjwt
+python-dotenv
+pytest
+httpx
