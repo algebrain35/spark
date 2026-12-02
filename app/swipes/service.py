@@ -8,13 +8,14 @@ from uuid import UUID
 
 from app.events import MATCH_UNMATCHED
 from app.redis_client import r
-from db import db
+from app.db import db
 
 GET_PARTNER = """
     SELECT user_a, user_b
     FROM matches
-    WHERE match_id = $1
-    AND unmatched_at IS NOT NULL
+    WHERE id = $1
+    AND unmatched_at IS NULL
+    AND (user_a = $2 OR user_b = $2)
 """
 
 async def get_active_partner(match_id: UUID, user_id: UUID) -> UUID | None:
@@ -25,11 +26,11 @@ async def get_active_partner(match_id: UUID, user_id: UUID) -> UUID | None:
     Chat relies on blocking ALSO unmatching, so this single check covers blocks.
     """
 
-    row = await db.fetchrow(GET_PARTNER, match_id)
+    row = await db.fetchrow(GET_PARTNER, match_id, user_id)
 
     if not row:
         return None
-    
+        
     user_a, user_b = row["user_a"], row["user_b"]
 
     return user_a if user_b == user_id else user_b
