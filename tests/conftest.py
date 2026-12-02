@@ -4,7 +4,7 @@ import os
 # load_dotenv() won't override values that are already set.
 os.environ["DATABASE_URL"] = os.environ.get(
     "TEST_DATABASE_URL", "postgresql://spark:spark@localhost:5432/spark_test")
-os.environ.setdefault("JWT_SECRET", "test-secret")
+os.environ.setdefault("JWT_SECRET", "test-secret-that-is-at-least-32-bytes-long")
 
 import pytest
 from httpx import ASGITransport, AsyncClient
