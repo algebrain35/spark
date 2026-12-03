@@ -3,8 +3,10 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { AuthHeader } from '@/components/auth-header';
 import { PrimaryButton } from '@/components/primary-button';
 import { TextField } from '@/components/text-field';
+import { Brand, Space, Type } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
 
 export default function SignInScreen() {
@@ -37,8 +39,7 @@ export default function SignInScreen() {
       <KeyboardAvoidingView
         style={styles.container}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <Text style={styles.logo}>Spark</Text>
-        <Text style={styles.title}>Welcome back</Text>
+        <AuthHeader heading="Find your spark" subtitle="Welcome back. Sign in to keep swiping." />
 
         <View style={styles.form}>
           <TextField
@@ -59,28 +60,32 @@ export default function SignInScreen() {
             autoComplete="current-password"
             onSubmitEditing={handleSignIn}
           />
-          {error ? <Text style={styles.error}>{error}</Text> : null}
-          <PrimaryButton title="Sign in" onPress={handleSignIn} loading={loading} />
+          {error ? (
+            <Text style={styles.error} accessibilityLiveRegion="polite">
+              {error}
+            </Text>
+          ) : null}
+          <PrimaryButton title="Sign In" onPress={handleSignIn} loading={loading} />
         </View>
 
-        <Text style={styles.footer}>
-          New to Spark?{' '}
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>New to Spark? </Text>
           <Link href="/sign-up" replace style={styles.link}>
             Create an account
           </Link>
-        </Text>
+        </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: '#FFFFFF' },
-  container: { flex: 1, justifyContent: 'center', paddingHorizontal: 24 },
-  logo: { fontSize: 40, fontWeight: 'bold', color: '#FF4D6D', textAlign: 'center' },
-  title: { fontSize: 22, fontWeight: '600', textAlign: 'center', marginTop: 8, color: '#000000' },
-  form: { gap: 16, marginTop: 32 },
-  error: { fontSize: 14, color: '#D92D20', textAlign: 'center' },
-  footer: { fontSize: 15, color: '#666666', textAlign: 'center', marginTop: 24 },
-  link: { color: '#FF4D6D', fontWeight: '700' },
+  safeArea: { flex: 1, backgroundColor: Brand.background },
+  container: { flex: 1, justifyContent: 'center', paddingHorizontal: Space.xxl },
+  form: { gap: Space.xl, marginTop: Space.xxxl + 4 },
+  error: { ...Type.subheadline, color: Brand.error, textAlign: 'center' },
+  footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: Space.l },
+  footerText: { ...Type.subheadline, color: Brand.textMuted },
+  // Padded so the link is a full-size touch target, not just the height of the text.
+  link: { ...Type.subheadline, fontWeight: '600', color: Brand.text, textDecorationLine: 'underline', paddingVertical: Space.m, paddingHorizontal: Space.xs },
 });

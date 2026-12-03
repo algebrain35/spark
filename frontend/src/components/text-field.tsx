@@ -1,37 +1,63 @@
+import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+
+import { Brand, MinTouch, Radius, Space, Type } from '@/constants/theme';
 
 type Props = TextInputProps & {
   label: string;
   error?: string | null;
+  /** Small grey text under the box, e.g. "Only your age is shown." Hidden while there's an error. */
+  hint?: string;
 };
 
-export function TextField({ label, error, ...inputProps }: Props) {
+export function TextField({ label, error, hint, style, onFocus, onBlur, ...inputProps }: Props) {
+  const [focused, setFocused] = useState(false);
+
   return (
     <View style={styles.container}>
       <Text style={styles.label}>{label}</Text>
       <TextInput
-        placeholderTextColor="#999999"
-        style={[styles.input, error ? styles.inputError : null]}
+        placeholderTextColor={Brand.placeholder}
+        selectionColor={Brand.pink}
+        accessibilityLabel={label}
         {...inputProps}
+        onFocus={(e) => {
+          setFocused(true);
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          onBlur?.(e);
+        }}
+        style={[styles.input, focused && styles.inputFocused, error ? styles.inputError : null, style]}
       />
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? (
+        <Text style={styles.error} accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      ) : hint ? (
+        <Text style={styles.hint}>{hint}</Text>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { gap: 6 },
-  label: { fontSize: 14, fontWeight: '600', color: '#333333' },
+  container: { gap: Space.s },
+  label: { ...Type.footnote, fontWeight: '600', color: Brand.textMuted },
   input: {
-    backgroundColor: '#F2F2F5',
-    borderRadius: 12,
+    ...Type.body,
+    minHeight: MinTouch + 8,
+    backgroundColor: Brand.surface,
+    borderRadius: Radius.control,
     borderWidth: 1,
-    borderColor: 'transparent',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    fontSize: 16,
-    color: '#000000',
+    borderColor: Brand.controlBorder,
+    paddingHorizontal: Space.l,
+    paddingVertical: Space.m,
+    color: Brand.text,
   },
-  inputError: { borderColor: '#D92D20' },
-  error: { fontSize: 13, color: '#D92D20' },
+  inputFocused: { borderColor: Brand.text },
+  inputError: { borderColor: Brand.error },
+  hint: { ...Type.footnote, color: Brand.textMuted },
+  error: { ...Type.footnote, color: Brand.error },
 });

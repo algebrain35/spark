@@ -1,20 +1,30 @@
 // The app's top level. It decides which part of the app the user can see:
-//   sign-in, sign-up                     -> only when signed out
-//   (tabs)  Discover / Matches / Profile -> only when signed in
-// When the user signs in or out, Expo Router switches between them automatically.
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+//   sign-in, sign-up                     -> signed out
+//   onboarding (profile setup)           -> signed in, setup not finished
+//   (tabs) and edit screens              -> signed in and set up
+// When any of that changes, Expo Router switches screens automatically.
+import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { PrimaryButton } from '@/components/primary-button';
+import { Brand, Space, Type } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/lib/auth';
 
 SplashScreen.preventAutoHideAsync();
 
+// Spark always uses its dark style, whatever the phone's light/dark setting is.
+const sparkTheme = {
+  ...DarkTheme,
+  colors: { ...DarkTheme.colors, background: Brand.background, card: Brand.background, primary: Brand.pink },
+};
+
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={sparkTheme}>
+      <StatusBar style="light" />
       <AuthProvider>
         <RootNavigator />
       </AuthProvider>
@@ -22,8 +32,22 @@ export default function RootLayout() {
   );
 }
 
+// Edit screens slide up over the tabs, with a title bar and a back button.
+const editScreen = {
+  presentation: 'modal',
+  headerShown: true,
+  headerTintColor: Brand.text,
+  headerStyle: { backgroundColor: Brand.background },
+  headerTitleStyle: { fontFamily: Type.headline.fontFamily, fontWeight: '600' },
+  headerShadowVisible: false,
+} as const;
+
 function RootNavigator() {
-  const { isLoading, isSignedIn } = useAuth();
+  const { isLoading, isSignedIn, isSetUp, profile, loadError, reloadProfile, signOut } = useAuth();
+
+  // Signed in, but the profile couldn't be loaded (usually no internet).
+  // Show a retry screen instead of wrongly sending them to setup.
+  const showRetry = isSignedIn && !profile && loadError !== null;
 
   return (
     <>
@@ -36,10 +60,35 @@ function RootNavigator() {
           <Stack.Screen name="sign-up" />
         </Stack.Protected>
 
-        <Stack.Protected guard={isSignedIn}>
+        <Stack.Protected guard={isSignedIn && !isSetUp}>
+          <Stack.Screen name="onboarding" />
+        </Stack.Protected>
+
+        <Stack.Protected guard={isSignedIn && isSetUp}>
           <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="edit/profile" options={{ ...editScreen, title: 'Edit Profile' }} />
+          <Stack.Screen name="edit/photos" options={{ ...editScreen, title: 'Photos' }} />
+          <Stack.Screen name="edit/preferences" options={{ ...editScreen, title: 'Discovery Settings' }} />
         </Stack.Protected>
       </Stack>
+
+      {showRetry ? (
+        <View style={[StyleSheet.absoluteFill, styles.retry]}>
+          <Text style={styles.retryTitle}>Couldn’t load Spark</Text>
+          <Text style={styles.retryText}>{loadError}</Text>
+          <View style={styles.retryButtons}>
+            <PrimaryButton title="Try Again" onPress={reloadProfile} />
+            <PrimaryButton title="Sign Out" variant="secondary" onPress={signOut} />
+          </View>
+        </View>
+      ) : null}
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  retry: { backgroundColor: Brand.background, justifyContent: 'center', padding: Space.xxl, gap: Space.s },
+  retryTitle: { ...Type.title1, textAlign: 'center', color: Brand.text },
+  retryText: { ...Type.body, textAlign: 'center', color: Brand.textMuted },
+  retryButtons: { gap: Space.m, marginTop: Space.xxl },
+});
