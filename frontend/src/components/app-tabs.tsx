@@ -1,17 +1,17 @@
 import { NativeTabs } from 'expo-router/native-tabs';
-import { useColorScheme } from 'react-native';
 
-import { Colors } from '@/constants/theme';
+import { Brand } from '@/constants/theme';
 
+// The phone's built-in tab bar, in Spark's dark style:
+// white for the selected tab, grey for the others.
 export default function AppTabs() {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
-
   return (
     <NativeTabs
-      backgroundColor={colors.background}
-      indicatorColor={colors.backgroundElement}
-      labelStyle={{ selected: { color: colors.text } }}>
+      backgroundColor={Brand.background}
+      indicatorColor={Brand.surfaceRaised}
+      tintColor={Brand.text}
+      iconColor={{ default: Brand.textMuted, selected: Brand.text }}
+      labelStyle={{ default: { color: Brand.textMuted }, selected: { color: Brand.text } }}>
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Label>Discover</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon

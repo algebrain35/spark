@@ -1,0 +1,125 @@
+// Calls to the Spark backend.
+// The server address comes from EXPO_PUBLIC_API_URL in frontend/.env.
+// With EXPO_PUBLIC_DEMO=1 the app uses the pretend server in demo-server.ts instead.
+import { DEMO_MODE, demoRequest } from '@/lib/demo-server';
+
+const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000';
+
+export type AuthResult = { token: string; user_id: string };
+
+export type Gender = 'woman' | 'man' | 'nonbinary';
+
+export const GENDERS: { value: Gender; label: string }[] = [
+  { value: 'woman', label: 'Woman' },
+  { value: 'man', label: 'Man' },
+  { value: 'nonbinary', label: 'Non-binary' },
+];
+
+export type Preferences = {
+  min_age: number;
+  max_age: number;
+  max_distance_km: number;
+  show_genders: Gender[];
+};
+
+export type Profile = {
+  user_id: string;
+  name: string;
+  birth_date: string; // YYYY-MM-DD
+  age: number;
+  gender: Gender;
+  bio: string;
+  photos: string[];
+  has_location: boolean;
+  preferences: Preferences;
+};
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+// Set by AuthProvider after sign-in, so every request below is signed in.
+let authToken: string | null = null;
+
+export function setAuthToken(token: string | null) {
+  authToken = token;
+}
+
+// FastAPI sends errors as {"detail": "..."} or {"detail": [{"msg": "..."}]}.
+function errorMessage(data: unknown): string {
+  const detail = (data as { detail?: unknown } | null)?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail) && detail[0]?.msg) {
+    return String(detail[0].msg).replace('Value error, ', '');
+  }
+  return 'Something went wrong. Please try again.';
+}
+
+async function request<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: object): Promise<T> {
+  if (DEMO_MODE) {
+    try {
+      return (await demoRequest(method, path, body)) as T;
+    } catch (e) {
+      const status = (e as { status?: number }).status ?? 500;
+      throw new ApiError(status, e instanceof Error ? e.message : 'Demo error');
+    }
+  }
+
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new ApiError(0, "Can't reach the server. Check your connection.");
+  }
+
+  if (response.status === 204) return undefined as T; // success with no body
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(response.status, errorMessage(data));
+  return data as T;
+}
+
+// ---- Accounts ----
+
+export function signUp(email: string, password: string) {
+  return request<AuthResult>('POST', '/auth/signup', { email, password });
+}
+
+export function signIn(email: string, password: string) {
+  return request<AuthResult>('POST', '/auth/signin', { email, password });
+}
+
+// ---- Profile ----
+
+/** The signed-in user's profile, or null if they haven't made one yet. */
+export async function getMyProfile(): Promise<Profile | null> {
+  try {
+    return await request<Profile>('GET', '/profiles/me');
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
+}
+
+export function saveProfile(details: { name: string; birth_date: string; gender: Gender; bio: string }) {
+  return request<Profile>('PUT', '/profiles/me', details);
+}
+
+export function savePreferences(preferences: Preferences) {
+  return request<Profile>('PUT', '/profiles/me/preferences', preferences);
+}
+
+export function saveLocation(latitude: number, longitude: number, timezone: string) {
+  return request<void>('PUT', '/profiles/me/location', { latitude, longitude, timezone });
+}
