@@ -8,20 +8,33 @@ from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.db import db
+from app.profiles import storage
+from app.settings import PUBLIC_URL
 
 GENDERS = ("woman", "man", "nonbinary")
+MAX_PHOTOS = 6                                   # positions 0 to 5
 
-# Demo stand-in until photo upload exists (PRO-2): each stored object key maps to a
-# stable placeholder image. At scale: serve from S3-compatible storage via signed URLs.
-PHOTO_URL = "https://picsum.photos/seed/{key}/600/800"
+# Seed data (keys starting with "seed/") has no real files, so each seed key maps to a
+# stable placeholder image. Uploaded photos are served by this server at /media.
+PLACEHOLDER_URL = "https://picsum.photos/seed/{key}/600/800"
 
 
 class ProfileMissing(Exception):
     """The user hasn't created a profile yet."""
 
 
+class TooManyPhotos(Exception):
+    """The user already has 6 photos."""
+
+
+class PhotoMissing(Exception):
+    """There's no photo at that position."""
+
+
 def photo_url(object_key: str) -> str:
-    return PHOTO_URL.format(key=object_key.replace("/", "-"))
+    if object_key.startswith("seed/"):
+        return PLACEHOLDER_URL.format(key=object_key.replace("/", "-"))
+    return f"{PUBLIC_URL}/media/{object_key}"
 
 
 def age_on(birth_date: date, today: date | None = None) -> int:
@@ -44,7 +57,7 @@ async def get_profile(user_id: UUID) -> dict | None:
                pr.min_age, pr.max_age, pr.max_distance_km, pr.show_genders,
                p.location IS NOT NULL AS has_location
         FROM profiles p
-        JOIN preferences pr USING (user_id)
+                 JOIN preferences pr USING (user_id)
         WHERE p.user_id = $1
         """,
         user_id,
@@ -79,9 +92,9 @@ async def save_profile(user_id: UUID, name: str, birth_date: date, gender: str, 
             """
             INSERT INTO profiles (user_id, name, birth_date, gender, bio, last_active_at)
             VALUES ($1, $2, $3, $4, $5, now())
-            ON CONFLICT (user_id) DO UPDATE
-                SET name = EXCLUDED.name, birth_date = EXCLUDED.birth_date,
-                    gender = EXCLUDED.gender, bio = EXCLUDED.bio, last_active_at = now()
+                ON CONFLICT (user_id) DO UPDATE
+                                             SET name = EXCLUDED.name, birth_date = EXCLUDED.birth_date,
+                                             gender = EXCLUDED.gender, bio = EXCLUDED.bio, last_active_at = now()
             """,
             user_id, name, birth_date, gender, bio,
         )
@@ -121,6 +134,74 @@ async def save_location(user_id: UUID, latitude: float, longitude: float, timezo
     if status == "UPDATE 0":
         raise ProfileMissing()
 
+
+# ----------------------------------------------------------------------------- photos (PRO-2)
+
+async def add_photo(user_id: UUID, data: bytes, extension: str) -> None:
+    """Save a new photo after the user's last one. The first photo (position 0) is the main one."""
+    key = storage.save(user_id, data, extension)
+    try:
+        async with db.acquire() as conn, conn.transaction():
+            # Locking the profile row makes two uploads at once take turns,
+            # so they can't both pick the same position.
+            if not await conn.fetchval(
+                    "SELECT true FROM profiles WHERE user_id = $1 FOR UPDATE", user_id
+            ):
+                raise ProfileMissing()
+            count = await conn.fetchval("SELECT count(*) FROM photos WHERE user_id = $1", user_id)
+            if count >= MAX_PHOTOS:
+                raise TooManyPhotos()
+            await conn.execute(
+                "INSERT INTO photos (user_id, object_key, position) VALUES ($1, $2, $3)",
+                user_id, key, count,
+            )
+    except Exception:
+        storage.delete([key])        # don't leave a file that no row points to
+        raise
+
+
+async def delete_photo(user_id: UUID, position: int) -> None:
+    """Remove one photo and move the ones after it up, so positions stay 0, 1, 2, ..."""
+    async with db.acquire() as conn, conn.transaction():
+        key = await conn.fetchval(
+            "DELETE FROM photos WHERE user_id = $1 AND position = $2 RETURNING object_key",
+            user_id, position,
+        )
+        if key is None:
+            raise PhotoMissing()
+        await conn.execute(
+            "UPDATE photos SET position = position - 1 WHERE user_id = $1 AND position > $2",
+            user_id, position,
+        )
+    storage.delete([key])
+
+
+async def make_main_photo(user_id: UUID, position: int) -> None:
+    """Move a photo to position 0. The photos that were in front of it each move back one."""
+    status = await db.execute(
+        """
+        UPDATE photos
+        SET position = CASE WHEN position = $2 THEN 0 ELSE position + 1 END
+        WHERE user_id = $1 AND position <= $2
+          AND EXISTS (SELECT 1 FROM photos WHERE user_id = $1 AND position = $2)
+        """,
+        user_id, position,
+    )
+    if status == "UPDATE 0":
+        raise PhotoMissing()
+
+
+async def photo_keys(user_id: UUID) -> list[str]:
+    """Object keys of the user's photos. Safety uses this to delete the files with the account."""
+    rows = await db.fetch("SELECT object_key FROM photos WHERE user_id = $1", user_id)
+    return [row["object_key"] for row in rows]
+
+
+def delete_photo_files(keys: list[str]) -> None:
+    storage.delete(keys)
+
+
+# ----------------------------------------------------------------------------- other modules
 
 async def get_timezone(user_id: UUID) -> str:
     return await db.fetchval("SELECT timezone FROM profiles WHERE user_id = $1", user_id) or "UTC"

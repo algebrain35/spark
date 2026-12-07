@@ -2,9 +2,13 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
-from app import auth, chat, discovery, profiles, swipes
+
+from app import auth, chat, discovery, profiles, safety, swipes
 from app.db import db
+from app.profiles.storage import MEDIA_DIR
+
 from app.redis_client import r
 from app.settings import DATABASE_URL
 
@@ -26,7 +30,9 @@ app.include_router(profiles.router)
 app.include_router(discovery.router)
 app.include_router(swipes.router)
 app.include_router(chat.router)
-# app.include_router(safety.router)   # block / report / unmatch endpoints: not built yet
+app.include_router(safety.router)   # built now
+app.mount("/media", StaticFiles(directory=MEDIA_DIR), name="media") # uploaded profile photos
+
 
 
 @app.get("/health")
