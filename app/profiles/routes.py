@@ -2,7 +2,7 @@ from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Path, Response, UploadFile, status
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app import auth
@@ -102,4 +102,30 @@ async def upload_my_photo(file: UploadFile = File(...),
         raise HTTPException(status.HTTP_409_CONFLICT, PROFILE_FIRST)
     except service.PhotoLimit:
         raise HTTPException(status.HTTP_409_CONFLICT, "You can have at most 6 photos")
+    return await service.get_profile(user_id)
+
+
+class PhotoOrderIn(BaseModel):
+    # The current slots, listed in the order you want them: [2, 0, 1] moves the
+    # photo in slot 2 to the front. Every current slot must appear exactly once.
+    order: list[int] = Field(min_length=1, max_length=service.MAX_PHOTOS)
+
+
+@router.put("/me/photos/order")
+async def reorder_my_photos(body: PhotoOrderIn, user_id: UUID = Depends(auth.current_user_id)):
+    try:
+        await service.reorder_photos(user_id, body.order)
+    except service.BadPhotoOrder:
+        raise HTTPException(422,
+                            "List every current photo slot exactly once")
+    return await service.get_profile(user_id)
+
+
+@router.delete("/me/photos/{position}")
+async def remove_my_photo(position: int = Path(ge=0, le=service.MAX_PHOTOS - 1),
+                          user_id: UUID = Depends(auth.current_user_id)):
+    try:
+        await service.remove_photo(user_id, position)
+    except service.PhotoMissing:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No photo in that slot")
     return await service.get_profile(user_id)

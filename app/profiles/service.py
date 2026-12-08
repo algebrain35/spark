@@ -29,6 +29,14 @@ class PhotoLimit(Exception):
     """The user already has MAX_PHOTOS photos."""
 
 
+class PhotoMissing(Exception):
+    """There is no photo in that slot."""
+
+
+class BadPhotoOrder(Exception):
+    """The requested order doesn't list the user's photo slots exactly once each."""
+
+
 def photo_url(object_key: str) -> str:
     if object_key.startswith("seed/"):
         return PHOTO_URL.format(key=object_key.replace("/", "-"))
@@ -195,3 +203,39 @@ async def upload_photo(user_id: UUID, data: bytes, extension: str) -> None:
     except Exception:
         path.unlink(missing_ok=True)      # don't leave an orphan file behind
         raise
+
+
+async def remove_photo(user_id: UUID, position: int) -> None:
+    """Delete the photo in a slot, then move later photos up so there are no gaps."""
+    async with db.acquire() as conn, conn.transaction():
+        # Same lock as add_photo, so uploads and removals for one user take turns.
+        await conn.execute("SELECT 1 FROM profiles WHERE user_id = $1 FOR UPDATE", user_id)
+        key = await conn.fetchval(
+            "DELETE FROM photos WHERE user_id = $1 AND position = $2 RETURNING object_key",
+            user_id, position,
+        )
+        if key is None:
+            raise PhotoMissing()
+        # The unique (user_id, position) rule is checked at COMMIT, so shifting several rows is fine.
+        await conn.execute(
+            "UPDATE photos SET position = position - 1 WHERE user_id = $1 AND position > $2",
+            user_id, position,
+        )
+    if not key.startswith("seed/"):           # only after the commit succeeded
+        (UPLOAD_PATH / key).unlink(missing_ok=True)
+
+
+async def reorder_photos(user_id: UUID, order: list[int]) -> None:
+    """order lists the current slots in their new order, e.g. [2, 0, 1]."""
+    async with db.acquire() as conn, conn.transaction():
+        await conn.execute("SELECT 1 FROM profiles WHERE user_id = $1 FOR UPDATE", user_id)
+        rows = await conn.fetch("SELECT id, position FROM photos WHERE user_id = $1", user_id)
+        id_at = {r["position"]: r["id"] for r in rows}
+        if sorted(order) != sorted(id_at):     # every current slot exactly once
+            raise BadPhotoOrder()
+        # Positions briefly collide while we rewrite them; the DEFERRABLE rule
+        # on the photos table only checks at COMMIT, so this is allowed.
+        for new_position, old_position in enumerate(order):
+            await conn.execute(
+                "UPDATE photos SET position = $1 WHERE id = $2", new_position, id_at[old_position]
+            )

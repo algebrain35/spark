@@ -74,3 +74,42 @@ async def test_upload_limit_and_needs_profile(client):
     for _ in range(6):
         assert (await client.post("/profiles/me/photos", headers=headers, files=png())).status_code == 201
     assert (await client.post("/profiles/me/photos", headers=headers, files=png())).status_code == 409
+
+
+async def upload_n(client, headers, n):
+    """Upload n photos; returns the profile's photo URLs afterwards, in slot order."""
+    for _ in range(n):
+        r = await client.post("/profiles/me/photos", headers=headers, files=png())
+        assert r.status_code == 201
+    return r.json()["photos"]
+
+
+async def test_remove_photo_closes_the_gap(client):
+    headers, _ = await make_user(client, "alice@test.dev", photo=False)
+    before = await upload_n(client, headers, 3)
+    r = await client.delete("/profiles/me/photos/1", headers=headers)
+    assert r.status_code == 200
+    assert r.json()["photos"] == [before[0], before[2]]        # the last photo moved up a slot
+    gone = await client.get("/uploads/" + before[1].split("/uploads/")[1])
+    assert gone.status_code == 404                              # the file was deleted too
+    assert (await client.delete("/profiles/me/photos/2", headers=headers)).status_code == 404   # empty slot
+    assert (await client.delete("/profiles/me/photos/9", headers=headers)).status_code == 422   # not a slot
+
+
+async def test_cannot_touch_someone_elses_photos(client):
+    alice, _ = await make_user(client, "alice@test.dev", photo=False)
+    bob, _ = await make_user(client, "bob@test.dev", photo=False)
+    await upload_n(client, alice, 1)
+    assert (await client.delete("/profiles/me/photos/0", headers=bob)).status_code == 404
+    assert len((await client.get("/profiles/me", headers=alice)).json()["photos"]) == 1
+
+
+async def test_reorder_photos(client):
+    headers, _ = await make_user(client, "alice@test.dev", photo=False)
+    a, b, c = await upload_n(client, headers, 3)
+    r = await client.put("/profiles/me/photos/order", headers=headers, json={"order": [2, 0, 1]})
+    assert r.status_code == 200
+    assert r.json()["photos"] == [c, a, b]                      # slot 0 is the main photo
+    for bad in ([0, 1], [0, 0, 1], [0, 1, 3]):                  # missing, duplicate, unknown slot
+        r = await client.put("/profiles/me/photos/order", headers=headers, json={"order": bad})
+        assert r.status_code == 422
