@@ -2,6 +2,7 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import SwipeDeck from '@/components/swipe-deck';
+import { Brand, Space, Type } from '@/constants/theme';
 
 export default function DiscoverScreen() {
 
@@ -10,7 +11,7 @@ export default function DiscoverScreen() {
       <View style={styles.content}>
         <Text style={styles.title}>Spark</Text>
 
-        <SwipeDeck profiles={[]} />
+        <SwipeDeck />
       </View>
     </SafeAreaView>
   );
@@ -19,17 +20,17 @@ export default function DiscoverScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: Brand.background,
   },
   content: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    paddingHorizontal: Space.l,
+    gap: Space.xl,
   },
   title: {
-    fontSize: 40,
-    fontWeight: 'bold',
-    color: '#FF4D6D',
+    ...Type.largeTitle,
+    color: Brand.pink,
   },
-
 });

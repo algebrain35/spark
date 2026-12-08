@@ -54,6 +54,15 @@ export function setAuthToken(token: string | null) {
 function errorMessage(data: unknown): string {
   const detail = (data as { detail?: unknown } | null)?.detail;
   if (typeof detail === 'string') return detail;
+
+  if (
+  detail &&
+  typeof detail === 'object' &&
+  'message' in detail &&
+  typeof detail.message === 'string'
+) {
+  return detail.message;
+}
   if (Array.isArray(detail) && detail[0]?.msg) {
     return String(detail[0].msg).replace('Value error, ', '');
   }
@@ -122,4 +131,46 @@ export function savePreferences(preferences: Preferences) {
 
 export function saveLocation(latitude: number, longitude: number, timezone: string) {
   return request<void>('PUT', '/profiles/me/location', { latitude, longitude, timezone });
+}
+
+// ---- Discovery ----
+
+export type DiscoveryCard = {
+  user_id: string;
+  name: string;
+  age: number;
+  bio: string;
+  distance: string;
+  photos: string[];
+  super_liked_you: boolean;
+};
+
+export function getDiscoveryDeck(excludedIds: string[] = []) {
+  const query = excludedIds
+    .map(id => `excluded_ids=${encodeURIComponent(id)}`)
+    .join('&');
+
+  const path = `/discovery/deck${query ? `?${query}` : ''}`;
+
+  return request<{ cards: DiscoveryCard[] }>('GET', path);
+}
+
+// ---- Swipes ----
+
+export type SwipeDirection = 'like' | 'pass' | 'super_like';
+
+export type SwipeResult = {
+  matched: boolean;
+  match: {
+    match_id: string;
+    user_id: string;
+    created_at: string;
+  } | null;
+};
+
+export function recordSwipe(targetId: string, direction: SwipeDirection) {
+  return request<SwipeResult>('POST', '/swipes', {
+    target_id: targetId,
+    direction,
+  });
 }

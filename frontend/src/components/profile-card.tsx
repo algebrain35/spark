@@ -1,69 +1,94 @@
 
+import { useState } from 'react';
 import { View, Text, StyleSheet, Image } from 'react-native';
+import { Brand, Radius, Space, Type } from '@/constants/theme';
 
 type ProfileCardProps = {
     name: string;
     age: number;
     bio: string;
-    distanceKm: number;
+    distance: string;
+    photos: string[];
+    superLikedYou: boolean;
 };
-export default function ProfileCard(
-    { name, age, bio, distanceKm }: ProfileCardProps
-) {
+
+export default function ProfileCard({
+    name,
+    age,
+    bio,
+    distance,
+    photos,
+    superLikedYou,
+}: ProfileCardProps) {
+    const [imageFailed, setImageFailed] = useState(false);
+
+    const imageSource = photos.length > 0 && !imageFailed
+        ? { uri: photos[0] }
+        : require('@/assets/images/profile-placeholder.png');
+
     return (
         <View style={styles.card}>
-            {/* Temporary placeholder until profile photos are integrated. */}
             <Image
-                source={require('@/assets/images/profile-placeholder.png')}
+                source={imageSource}
                 style={styles.profileImage}
+                onError={() => setImageFailed(true)}
+                resizeMode="cover"
             />
-            <Text style={styles.name}>{name}, {age}</Text>
-            <Text style={styles.bio}>{bio}</Text>
-            {/* Display distance rounded to the nearest km, with a special case for distances under 1 km. */}
-            <Text style={styles.distanceText}>
-                📍    {distanceKm < 1
-                    ? 'Less than 1 km away'
-                    : `${Math.round(distanceKm)} km away`}
-            </Text>
+
+            <View style={styles.details}>
+                {superLikedYou && (
+                    <Text style={styles.superLike}>
+                        ★ Super Liked You
+                    </Text>
+                )}
+
+                <Text style={styles.name}>
+                    {name}, {age}
+                </Text>
+
+                <Text style={styles.distanceText}>
+                    {distance}
+                </Text>
+
+                <Text style={styles.bio}>
+                    {bio}
+                </Text>
+            </View>
         </View>
     );
 }
 
 const styles = StyleSheet.create({
     card: {
-        backgroundColor: '#fff',
-        borderRadius: 10,
-        padding: 20,
-        margin: 10,
-        shadowColor: '#000',
-        shadowOffset: {
-            width: 0,
-            height: 2,
-        },
-        shadowOpacity: 0.25,
-        shadowRadius: 3.84,
-        elevation: 5,
+        backgroundColor: Brand.surface,
+        borderRadius: Radius.card,
+        overflow: 'hidden',
+        borderWidth: 1,
+        borderColor: Brand.border,
     },
     profileImage: {
-        width: 100,
-        height: 100,
-        borderRadius: 50,
-        marginBottom: 10,
+        width: '100%',
+        height: 320,
+        backgroundColor: Brand.surfaceRaised,
+    },
+    details: {
+        padding: Space.xl,
+        gap: Space.s,
     },
     name: {
-        fontSize: 24,
-        fontWeight: 'bold',
-        marginBottom: 5,
+        ...Type.title1,
+        color: Brand.text,
     },
     bio: {
-        fontSize: 16,
-        color: '#666',
+        ...Type.body,
+        color: Brand.textMuted,
     },
     distanceText: {
-        fontSize: 14,
-        color: '#6B7280',
-        fontWeight: '500',
-        marginTop: 8,
-    }
+        ...Type.subheadline,
+        color: Brand.textMuted,
+    },
+    superLike: {
+        ...Type.headline,
+        color: Brand.yellow,
+    },
 });
-
