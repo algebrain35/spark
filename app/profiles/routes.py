@@ -2,7 +2,7 @@ from datetime import date
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app import auth
@@ -85,3 +85,21 @@ async def save_my_location(body: LocationIn, user_id: UUID = Depends(auth.curren
     except service.ProfileMissing:
         raise HTTPException(status.HTTP_409_CONFLICT, PROFILE_FIRST)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/me/photos", status_code=status.HTTP_201_CREATED)
+async def upload_my_photo(file: UploadFile = File(...),
+                          user_id: UUID = Depends(auth.current_user_id)):
+    data = await file.read(service.MAX_PHOTO_BYTES + 1)     # never read more than the limit
+    if len(data) > service.MAX_PHOTO_BYTES:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Photo is too large (max 5 MB)")
+    extension = service.image_extension(data)
+    if extension is None:
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Photos must be JPEG, PNG or WebP")
+    try:
+        await service.upload_photo(user_id, data, extension)
+    except service.ProfileMissing:
+        raise HTTPException(status.HTTP_409_CONFLICT, PROFILE_FIRST)
+    except service.PhotoLimit:
+        raise HTTPException(status.HTTP_409_CONFLICT, "You can have at most 6 photos")
+    return await service.get_profile(user_id)

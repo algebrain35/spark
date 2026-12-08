@@ -41,3 +41,36 @@ async def test_location_needs_profile_and_valid_timezone(client):           # PR
     bad_tz = await client.put("/profiles/me/location", headers=headers, json={**loc, "timezone": "Mars/Base"})
     assert bad_tz.status_code == 422
     assert (await client.put("/profiles/me/location", headers=headers, json=loc)).status_code == 204
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+
+def png(name="a.png"):
+    return {"file": (name, PNG, "image/png")}
+
+
+async def test_upload_photo_and_fetch_it(client):
+    headers, _ = await make_user(client, "alice@test.dev", photo=False)
+    r = await client.post("/profiles/me/photos", headers=headers, files=png())
+    assert r.status_code == 201
+    urls = r.json()["photos"]
+    assert len(urls) == 1
+    served = await client.get("/uploads/" + urls[0].split("/uploads/")[1])
+    assert served.status_code == 200 and served.content == PNG
+
+
+async def test_upload_rejects_bad_files(client):
+    headers, _ = await make_user(client, "alice@test.dev", photo=False)
+    not_image = {"file": ("a.png", b"not an image", "image/png")}      # claims PNG, isn't
+    too_big = {"file": ("a.png", PNG + b"0" * (5 * 1024 * 1024), "image/png")}
+    assert (await client.post("/profiles/me/photos", headers=headers, files=not_image)).status_code == 415
+    assert (await client.post("/profiles/me/photos", headers=headers, files=too_big)).status_code == 413
+
+
+async def test_upload_limit_and_needs_profile(client):
+    headers, _ = await signup(client, "alice@test.dev")
+    assert (await client.post("/profiles/me/photos", headers=headers, files=png())).status_code == 409
+    await client.put("/profiles/me", headers=headers, json=PROFILE)
+    for _ in range(6):
+        assert (await client.post("/profiles/me/photos", headers=headers, files=png())).status_code == 201
+    assert (await client.post("/profiles/me/photos", headers=headers, files=png())).status_code == 409

@@ -4,24 +4,35 @@ Other modules call these functions; they never query those tables (spec design r
 """
 
 from datetime import date
-from uuid import UUID
+from pathlib import Path
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.db import db
+from app.settings import PUBLIC_BASE_URL, UPLOAD_DIR
 
 GENDERS = ("woman", "man", "nonbinary")
 
-# Demo stand-in until photo upload exists (PRO-2): each stored object key maps to a
-# stable placeholder image. At scale: serve from S3-compatible storage via signed URLs.
+# Seed data uses keys like "seed/placeholder-01.jpg"; those get stand-in pictures.
+# At scale: store files in S3-compatible storage and serve them with signed URLs.
 PHOTO_URL = "https://picsum.photos/seed/{key}/600/800"
+MAX_PHOTOS = 6                       # positions 0-5 (photos table check)
+MAX_PHOTO_BYTES = 5 * 1024 * 1024
+UPLOAD_PATH = Path(UPLOAD_DIR)
 
 
 class ProfileMissing(Exception):
     """The user hasn't created a profile yet."""
 
 
+class PhotoLimit(Exception):
+    """The user already has MAX_PHOTOS photos."""
+
+
 def photo_url(object_key: str) -> str:
-    return PHOTO_URL.format(key=object_key.replace("/", "-"))
+    if object_key.startswith("seed/"):
+        return PHOTO_URL.format(key=object_key.replace("/", "-"))
+    return f"{PUBLIC_BASE_URL}/uploads/{object_key}"
 
 
 def age_on(birth_date: date, today: date | None = None) -> int:
@@ -143,3 +154,44 @@ async def get_summaries(user_ids: list[UUID]) -> dict[UUID, dict]:
                        "photo": photo_url(r["photo_key"]) if r["photo_key"] else None}
         for r in rows
     }
+
+
+def image_extension(data: bytes) -> str | None:
+    """Check the file's first bytes, because the client's Content-Type can't be trusted."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    return None
+
+
+async def add_photo(user_id: UUID, object_key: str) -> None:
+    """Put the photo in the lowest free slot (0 is the main photo)."""
+    async with db.acquire() as conn, conn.transaction():
+        # Lock the profile row so two simultaneous uploads can't pick the same slot.
+        if await conn.fetchval(
+                "SELECT user_id FROM profiles WHERE user_id = $1 FOR UPDATE", user_id) is None:
+            raise ProfileMissing()
+        rows = await conn.fetch("SELECT position FROM photos WHERE user_id = $1", user_id)
+        taken = {r["position"] for r in rows}
+        free = next((p for p in range(MAX_PHOTOS) if p not in taken), None)
+        if free is None:
+            raise PhotoLimit()
+        await conn.execute(
+            "INSERT INTO photos (user_id, object_key, position) VALUES ($1, $2, $3)",
+            user_id, object_key, free,
+        )
+
+
+async def upload_photo(user_id: UUID, data: bytes, extension: str) -> None:
+    key = f"{user_id}/{uuid4().hex}{extension}"
+    path = UPLOAD_PATH / key
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    try:
+        await add_photo(user_id, key)
+    except Exception:
+        path.unlink(missing_ok=True)      # don't leave an orphan file behind
+        raise
