@@ -9,7 +9,7 @@ import { PrimaryButton } from '@/components/primary-button';
 import { SetupScreen } from '@/components/setup-screen';
 import { Brand, MinTouch, Radius, Space, Type } from '@/constants/theme';
 import { useAuth } from '@/lib/auth';
-import { MAX_PHOTOS } from '@/lib/photos';
+import { MAX_PHOTOS, syncPhotos } from '@/lib/photos';
 
 type Props = {
   buttonTitle: string;
@@ -19,7 +19,10 @@ type Props = {
 
 export function PhotosForm({ buttonTitle, step, onSaved }: Props) {
   const auth = useAuth();
-  const [photos, setPhotos] = useState<string[]>(auth.photos);
+  // The server's photos are the saved ones. If it has none, show any photos kept only on
+  // this phone from before the server could store them; saving uploads them.
+  const serverPhotos = auth.profile?.photos ?? [];
+  const [photos, setPhotos] = useState<string[]>(serverPhotos.length > 0 ? serverPhotos : auth.photos);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -61,9 +64,15 @@ export function PhotosForm({ buttonTitle, step, onSaved }: Props) {
       return;
     }
     setLoading(true);
-    await auth.setPhotos(photos);
-    setLoading(false);
-    onSaved();
+    setError(null);
+    try {
+      auth.setProfile(await syncPhotos(photos));
+      onSaved();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save your photos. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   }
 
   const boxes = Array.from({ length: MAX_PHOTOS }, (_, i) => photos[i] ?? null);
