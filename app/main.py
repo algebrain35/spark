@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import auth, chat, discovery, profiles, swipes
@@ -23,6 +24,16 @@ async def lifespan(app: FastAPI):
 # FastAPI's built-in OpenTelemetry export is off: Spark doesn't use it, and
 # version mismatches in it broke every test run in CI (Dec 8).
 app = FastAPI(lifespan=lifespan, telemetry={"tracing": False, "metrics": False, "logs": False})
+
+# Lets the Expo web preview (a browser page on port 8081) call this API.
+# Phones don't need this; browsers block cross-origin requests without it.
+# At scale: list the real web origins explicitly instead of a local-network pattern.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?",
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.include_router(auth.router)
 app.include_router(profiles.router)
 app.include_router(discovery.router)
