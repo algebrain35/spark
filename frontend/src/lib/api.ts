@@ -174,3 +174,21 @@ export function recordSwipe(targetId: string, direction: SwipeDirection) {
     direction,
   });
 }
+
+// ---- Chat ----
+
+export type ChatMessage = { id: string; sender_id: string; body: string; read_at: string | null };
+
+/**
+ * A match's messages, oldest first. With no cursor: the newest 100.
+ * `before` loads older messages when scrolling up; `after` catches up after a reconnect.
+ */
+export function getMessages(matchId: string, cursor: { before?: string; after?: string } = {}) {
+  const query = cursor.before ? `?before=${cursor.before}` : cursor.after ? `?after=${cursor.after}` : '';
+  return request<ChatMessage[]>('GET', `/matches/${matchId}/messages${query}`);
+}
+
+/** Address of the live chat connection, signed in as the current user. */
+export function chatSocketUrl() {
+  return `${API_URL.replace(/^http/, 'ws')}/ws?token=${encodeURIComponent(authToken ?? '')}`;
+}

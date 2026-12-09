@@ -72,6 +72,7 @@ function RootNavigator() {
           <Stack.Screen name="edit/profile" options={{ ...editScreen, title: 'Edit Profile' }} />
           <Stack.Screen name="edit/photos" options={{ ...editScreen, title: 'Photos' }} />
           <Stack.Screen name="edit/preferences" options={{ ...editScreen, title: 'Discovery Settings' }} />
+          <Stack.Screen name="chat/[matchId]" options={{ ...editScreen, presentation: 'card', title: 'Chat' }} />
         </Stack.Protected>
       </Stack>
 
