@@ -20,7 +20,9 @@ async def lifespan(app: FastAPI):
         await r.aclose()
 
 
-app = FastAPI(lifespan=lifespan)
+# FastAPI's built-in OpenTelemetry export is off: Spark doesn't use it, and
+# version mismatches in it broke every test run in CI (Dec 8).
+app = FastAPI(lifespan=lifespan, telemetry={"tracing": False, "metrics": False, "logs": False})
 app.include_router(auth.router)
 app.include_router(profiles.router)
 app.include_router(discovery.router)
