@@ -70,3 +70,25 @@ async def test_super_liker_first_with_star_and_no_coordinates(client):      # DI
     assert near_card["distance"] == "Less than 1 km away"
     for card in cards:
         assert not {"location", "latitude", "longitude", "lat", "lng"} & card.keys()
+
+async def test_excluded_ids_are_left_out(client):
+    alice_h, _ = await make_user(client, "alice@test.dev")
+    _, bob = await make_user(client, "bob@test.dev", gender="man")
+    _, carl = await make_user(client, "carl@test.dev", gender="man")
+
+    r = await client.get(
+        "/discovery/deck",
+        headers=alice_h,
+        params=[("excluded_ids", bob)]
+    )
+
+    assert r.status_code == 200, r.text
+    assert [c["user_id"] for c in r.json()["cards"]] == [carl]
+
+    r = await client.get(
+        "/discovery/deck",
+        headers=alice_h,
+        params=[("excluded_ids", "not-a-uuid")]
+    )
+
+    assert r.status_code == 422
