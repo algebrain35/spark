@@ -53,36 +53,39 @@ export default function SwipeDeck() {
     setLoadError(false);
 
     try {
-      // Exclude all previously loaded profiles from the next batch.
-      const excludedIds = loadedProfiles.map(profile => profile.user_id);
+      // Exclude only unswiped profiles that are already loaded.
+      const excludedIds = loadedProfiles
+        .slice(currentIndex)
+        .map(profile => profile.user_id);
 
       console.log('Requesting profiles. Excluded:', excludedIds.length);
 
       const { cards: newProfiles } = await getDiscoveryDeck(excludedIds);
 
-      if (newProfiles.length === 0) {
+      // Filter out duplicate profiles before updating state.
+      const existingIds = new Set(
+        loadedProfiles.map(profile => profile.user_id)
+      );
+
+      const freshProfiles = newProfiles.filter(profile => {
+        if (existingIds.has(profile.user_id)) {
+          return false;
+        }
+
+        existingIds.add(profile.user_id);
+        return true;
+      });
+
+      // Stop fetching if the batch is empty or contains only duplicates.
+      if (freshProfiles.length === 0) {
         setHasMoreProfiles(false);
         console.log('No more batches available');
         return;
       }
 
-      // Filter out duplicate profile IDs before appending the new batch.
-      setLoadedProfiles(prev => {
-        const existingIds = new Set(prev.map(profile => profile.user_id));
+      setLoadedProfiles(prev => [...prev, ...freshProfiles]);
 
-        const uniqueProfiles = newProfiles.filter(profile => {
-          if (existingIds.has(profile.user_id)) {
-            return false;
-          }
-
-          existingIds.add(profile.user_id);
-          return true;
-        });
-
-        return [...prev, ...uniqueProfiles];
-      });
-
-      console.log('Received profiles:', newProfiles.length);
+      console.log('Received profiles:', freshProfiles.length);
 
     } catch (error) {
       console.error('Failed to load profiles:', error);
@@ -91,7 +94,7 @@ export default function SwipeDeck() {
       isFetching.current = false;
       setIsLoading(false);
     }
-  }, [loadedProfiles, hasMoreProfiles]);
+  }, [loadedProfiles, currentIndex, hasMoreProfiles]);
 
   // Load the initial batch and prefetch more profiles when five or fewer remain.
   useEffect(() => {
