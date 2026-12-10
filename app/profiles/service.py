@@ -4,9 +4,12 @@ Other modules call these functions; they never query those tables (spec design r
 """
 
 from datetime import date
+from io import BytesIO
 from pathlib import Path
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.db import db
 from app.settings import PUBLIC_BASE_URL, UPLOAD_DIR
@@ -164,15 +167,18 @@ async def get_summaries(user_ids: list[UUID]) -> dict[UUID, dict]:
     }
 
 
-def image_extension(data: bytes) -> str | None:
-    """Check the file's first bytes, because the client's Content-Type can't be trusted."""
-    if data.startswith(b"\xff\xd8\xff"):
-        return ".jpg"
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return ".png"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return ".webp"
-    return None
+def clean_image(data: bytes) -> bytes | None:
+    """Re-encode as JPEG with no metadata, so no GPS location (D12 / NFR-1).
+    Returns None if it isn't a real image (checking the file itself, because the
+    client's Content-Type can't be trusted). CPU work: call it with asyncio.to_thread."""
+    try:
+        image = ImageOps.exif_transpose(Image.open(BytesIO(data))).convert("RGB")
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        return None
+    image.thumbnail((1600, 1600))
+    out = BytesIO()
+    image.save(out, "JPEG", quality=85)      # no exif= argument, so nothing carries over
+    return out.getvalue()
 
 
 async def add_photo(user_id: UUID, object_key: str) -> None:
@@ -193,8 +199,9 @@ async def add_photo(user_id: UUID, object_key: str) -> None:
         )
 
 
-async def upload_photo(user_id: UUID, data: bytes, extension: str) -> None:
-    key = f"{user_id}/{uuid4().hex}{extension}"
+async def upload_photo(user_id: UUID, data: bytes) -> None:
+    """data must already be cleaned by clean_image, so it is always a JPEG."""
+    key = f"{user_id}/{uuid4().hex}.jpg"
     path = UPLOAD_PATH / key
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)

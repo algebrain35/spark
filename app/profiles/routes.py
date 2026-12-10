@@ -1,3 +1,4 @@
+import asyncio
 from datetime import date
 from typing import Literal
 from uuid import UUID
@@ -93,11 +94,12 @@ async def upload_my_photo(file: UploadFile = File(...),
     data = await file.read(service.MAX_PHOTO_BYTES + 1)     # never read more than the limit
     if len(data) > service.MAX_PHOTO_BYTES:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "Photo is too large (max 5 MB)")
-    extension = service.image_extension(data)
-    if extension is None:
+    # Re-encoding drops metadata such as GPS; it is CPU work, so keep it off the event loop.
+    cleaned = await asyncio.to_thread(service.clean_image, data)
+    if cleaned is None:
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Photos must be JPEG, PNG or WebP")
     try:
-        await service.upload_photo(user_id, data, extension)
+        await service.upload_photo(user_id, cleaned)
     except service.ProfileMissing:
         raise HTTPException(status.HTTP_409_CONFLICT, PROFILE_FIRST)
     except service.PhotoLimit:

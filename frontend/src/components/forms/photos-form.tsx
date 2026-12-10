@@ -67,6 +67,7 @@ export function PhotosForm({ buttonTitle, step, onSaved }: Props) {
     setError(null);
     try {
       auth.setProfile(await syncPhotos(photos));
+      await auth.setPhotos([]); // the server's photos are the source of truth now
       onSaved();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save your photos. Please try again.');
