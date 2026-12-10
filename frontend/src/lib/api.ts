@@ -238,6 +238,24 @@ export function getMatches() {
 }
 
 
+// ---- Safety ----
+// Block and unmatch both end the chat for both people; the other person's open chat
+// gets a chat_closed frame. Reports are kept for review.
+export const REPORT_REASONS = ['spam', 'harassment', 'fake profile', 'inappropriate message', 'other'] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+export function unmatch(matchId: string) {
+  return request<void>('POST', `/matches/${matchId}/unmatch`);
+}
+
+export function blockUser(userId: string) {
+  return request<void>('POST', '/blocks', { user_id: userId });
+}
+
+export function reportUser(userId: string, reason: ReportReason, details = '') {
+  return request<{ report_id: string }>('POST', '/reports', { user_id: userId, reason, details });
+}
+
 // ---- Chat ----
 
 export type ChatMessage = { id: string; sender_id: string; body: string; read_at: string | null };
