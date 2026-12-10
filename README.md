@@ -31,6 +31,9 @@ Requires Python 3.10+, `fastapi[standard]`, `redis>=5.0.1`, `asyncpg`.
 
 ## Run
 
+Copy `.env.example` to `.env` and fill it in. Set `PUBLIC_BASE_URL` to your computer's IP
+(e.g. `http://192.168.1.20:8000`), or photos will show as broken on phones.
+
 ```
 fastapi dev app/main.py              # one worker
 fastapi run app/main.py --workers 2  # test cross-worker delivery through Redis

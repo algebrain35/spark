@@ -11,6 +11,7 @@ redis==8.2.0
 argon2-cffi==25.1.0
 pyjwt==2.15.1
 python-dotenv==1.2.4
+pillow==13.0.0                 # re-encodes uploaded photos, dropping GPS metadata
 
 # tests
 pytest==9.2.0
