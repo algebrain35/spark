@@ -5,7 +5,10 @@ import {
   recordSwipe,
   type DiscoveryCard,
 } from '@/lib/api';
+import { router } from 'expo-router';
 import { Brand } from '@/constants/theme';
+import { MatchModal } from '@/components/match-modal';
+import { useAuth } from '@/lib/auth';
 import ProfileCard from '@/components/profile-card';
 import SwipeActions from '@/components/swipe-actions';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
@@ -33,13 +36,22 @@ export default function SwipeDeck() {
   const [isLoading, setIsLoading] = useState(false);
   const [hasMoreProfiles, setHasMoreProfiles] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [newMatch, setNewMatch] = useState<{ matchId: string; userId: string; name: string; photo: string | null } | null>(null);
+  const myPhoto = useAuth().profile?.photos[0] ?? null;
+
+  // The swipe finishes inside an animation callback that may hold an older render's
+  // function. Reading the deck through refs means it always acts on the card on screen.
+  const profilesRef = useRef(loadedProfiles);
+  profilesRef.current = loadedProfiles;
+  const indexRef = useRef(currentIndex);
+  indexRef.current = currentIndex;
 
   // Prevent overlapping batch requests before React updates the loading state.
   const isFetching = useRef(false);
 
   function nextProfile() {
     setCurrentIndex(prev =>
-      prev < loadedProfiles.length ? prev + 1 : prev
+      prev < profilesRef.current.length ? prev + 1 : prev
     );
   }
 
@@ -121,7 +133,7 @@ export default function SwipeDeck() {
   }, [currentIndex, translateX, isAnimating]);
 
   async function submitSwipe(direction: 'like' | 'pass') {
-    const profile = loadedProfiles[currentIndex];
+    const profile = profilesRef.current[indexRef.current];
 
     if (!profile) {
       translateX.value = 0;
@@ -136,12 +148,13 @@ export default function SwipeDeck() {
 
       nextProfile();
 
-      if (result.matched) {
-        Alert.alert(
-          "It's a Match!",
-          `You and ${profile.name} liked each other!`,
-          [{ text: 'Keep discovering' }]
-        );
+      if (result.matched && result.match) {
+        setNewMatch({
+          matchId: result.match.match_id,
+          userId: result.match.user_id,
+          name: profile.name,
+          photo: profile.photos[0] ?? null,
+        });
       }
     } catch (error) {
       console.error('Failed to save swipe:', error);
@@ -156,6 +169,13 @@ export default function SwipeDeck() {
           : 'Please try again.'
       );
     }
+  }
+
+  function openNewMatchChat() {
+    if (!newMatch) return;
+    const { matchId, userId, name } = newMatch;
+    setNewMatch(null);
+    router.push({ pathname: '/chat/[matchId]', params: { matchId, name, userId } });
   }
 
   function handleLike() {
@@ -225,6 +245,15 @@ export default function SwipeDeck() {
       ],
     };
   });
+  const matchModal = (
+    <MatchModal
+      match={newMatch}
+      myPhoto={myPhoto}
+      onMessage={openNewMatchChat}
+      onClose={() => setNewMatch(null)}
+    />
+  );
+
   return (
     currentProfile ? (
       <View style={styles.deck}>
@@ -243,6 +272,7 @@ export default function SwipeDeck() {
         </GestureDetector>
 
         <SwipeActions onLike={() => scheduleOnUI(animateSwipe, 'like')} onPass={() => scheduleOnUI(animateSwipe, 'pass')} />
+        {matchModal}
       </View>
     ) : (
       <View style={styles.status}>
@@ -260,6 +290,7 @@ export default function SwipeDeck() {
             No more profiles available!
           </Text>
         )}
+        {matchModal}
       </View>
     )
 

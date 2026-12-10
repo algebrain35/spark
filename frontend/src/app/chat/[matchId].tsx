@@ -1,5 +1,6 @@
 // One conversation. Opened from the Matches tab:
-//   router.push({ pathname: '/chat/[matchId]', params: { matchId, name } })
+//   router.push({ pathname: '/chat/[matchId]', params: { matchId, name, userId } })
+// userId (the other person) is optional; without it the screen looks it up for block/report.
 // The live connection, catch-up after reconnects and duplicate handling live in lib/chat.ts.
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -16,7 +17,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { SafetyMenu } from '@/components/safety-menu';
 import { Brand, MinTouch, Radius, Space, Type } from '@/constants/theme';
+import { getMatches } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { ChatStatus, useChat } from '@/lib/chat';
 
@@ -32,16 +35,32 @@ const STATUS_TEXT: Partial<Record<ChatStatus, string>> = {
 };
 
 export default function ChatScreen() {
-  const { matchId, name } = useLocalSearchParams<{ matchId: string; name?: string }>();
+  const params = useLocalSearchParams<{ matchId: string; name?: string; userId?: string }>();
+  const { matchId, name } = params;
   const { profile } = useAuth();
   const myId = profile?.user_id ?? '';
   const { messages, pending, status, hasOlder, loadingOlder, send, loadOlder } = useChat(matchId, myId);
   const [draft, setDraft] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [partnerId, setPartnerId] = useState<string | null>(params.userId ?? null);
+
+  // Opened without userId (e.g. an old link): find the other person from the match list.
+  useEffect(() => {
+    if (partnerId || status === 'unavailable') return;
+    getMatches()
+      .then((list) => setPartnerId(list.find((m) => m.match_id === matchId)?.user_id ?? null))
+      .catch(() => {});
+  }, [partnerId, matchId, status]);
+
+  function leaveChat() {
+    if (router.canGoBack()) router.back();
+    else router.replace('/matches');
+  }
 
   // Unmatched or blocked while open: tell them, then go back to Matches.
   useEffect(() => {
     if (status !== 'closed') return;
-    const timer = setTimeout(() => (router.canGoBack() ? router.back() : router.replace('/matches')), 2000);
+    const timer = setTimeout(leaveChat, 2000);
     return () => clearTimeout(timer);
   }, [status]);
 
@@ -59,7 +78,30 @@ export default function ChatScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['bottom']}>
-      <Stack.Screen options={{ title: name ?? 'Chat' }} />
+      <Stack.Screen
+        options={{
+          title: name ?? 'Chat',
+          headerRight: () =>
+            status === 'closed' || status === 'unavailable' ? null : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Options for ${name ?? 'this match'}: unmatch, block or report`}
+                hitSlop={12}
+                onPress={() => setMenuOpen(true)}
+                style={styles.headerButton}>
+                <Text style={styles.headerButtonText}>•••</Text>
+              </Pressable>
+            ),
+        }}
+      />
+      <SafetyMenu
+        visible={menuOpen}
+        name={name ?? 'this person'}
+        matchId={matchId}
+        userId={partnerId}
+        onClose={() => setMenuOpen(false)}
+        onEnded={leaveChat}
+      />
 
       {STATUS_TEXT[status] ? (
         <Text style={[styles.status, status === 'closed' && styles.statusClosed]}>{STATUS_TEXT[status]}</Text>
@@ -180,4 +222,6 @@ const styles = StyleSheet.create({
   sendDisabled: { opacity: 0.4 },
   sendPressed: { backgroundColor: Brand.pinkPressed },
   sendText: { ...Type.headline, color: Brand.text },
+  headerButton: { minWidth: MinTouch, minHeight: MinTouch, alignItems: 'center', justifyContent: 'center' },
+  headerButtonText: { ...Type.headline, color: Brand.text, letterSpacing: 1 },
 });

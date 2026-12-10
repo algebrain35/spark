@@ -36,7 +36,7 @@ export default function MatchesScreen() {
   function openChat(match: Match) {
     router.push({
       pathname: '/chat/[matchId]',
-      params: { matchId: match.match_id, name: match.name ?? 'Your match' },
+      params: { matchId: match.match_id, name: match.name ?? 'Your match', userId: match.user_id },
     });
   }
   let content;

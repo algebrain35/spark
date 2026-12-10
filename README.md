@@ -1,40 +1,96 @@
-# Spark backend: chat module
+# Spark
 
-```
-app/
-├── main.py              FastAPI app, shared lifespan, routers
-├── events.py            Redis channel names shared between modules
-├── redis_client.py      the one Redis client
-├── chat/
-│   ├── __init__.py      exposes router + lifespan
-│   ├── connections.py   ConnectionManager (sockets held by this worker)
-│   ├── protocol.py      frame formats, SendFrame / ReadFrame, send_error
-│   ├── pubsub.py        publish_to_user, the per-worker Redis listener, lifespan
-│   ├── handlers.py      handle_frame, handle_send, handle_read
-│   └── routes.py        WebSocket /ws and GET /matches/{id}/messages
-└── swipes/              PARTIAL: only what chat depends on
-    ├── __init__.py
-    └── service.py       get_active_partner (stub), publish_match_unmatched
-```
+A location-based dating app (COSC-3506 final project). Swipe on people nearby, match when
+you both like each other, then chat in real time.
 
-## Not included (other modules provide these)
+**Features**
+- Sign up / sign in (argon2 password hashing, JWT tokens)
+- Profile setup: name, birthday, gender, bio, up to 6 photos (GPS data stripped on upload), preferences, location
+- Discover: people within your distance and age range who fit your preferences, both ways;
+  Super Likers first, people who liked you mixed in; 100 likes and 1 Super Like a day
+- Matches, and live chat over WebSockets (reconnects and catches up on missed messages)
+- Safety: unmatch, block, report, delete account
 
-| Import | Expected |
+## How it's built
+
+| Part | Tech |
 | --- | --- |
-| `app.settings.REDIS_URL` | e.g. `"redis://localhost:6379"` |
-| `app.db.db` | an asyncpg pool |
-| `app.auth.user_id_from_token(token)` | `UUID` or `None` |
-| `app.auth.current_user_id` | FastAPI dependency returning the caller's `UUID` |
-| `app.swipes.get_active_partner` | stubbed in `swipes/service.py`, to be written |
-
-Requires Python 3.10+, `fastapi[standard]`, `redis>=5.0.1`, `asyncpg`.
-
-## Run
-
-Copy `.env.example` to `.env` and fill it in. Set `PUBLIC_BASE_URL` to your computer's IP
-(e.g. `http://192.168.1.20:8000`), or photos will show as broken on phones.
+| App | Expo / React Native (iPhone, Android, web preview), Expo Router |
+| API | FastAPI (Python), one app split into modules |
+| Database | PostgreSQL 18 + PostGIS (distance search) |
+| Live chat | WebSockets + Redis pub/sub (so it works with several server workers) |
 
 ```
-fastapi dev app/main.py              # one worker
-fastapi run app/main.py --workers 2  # test cross-worker delivery through Redis
+app/                     backend, one folder per module
+├── auth/                sign up, sign in, tokens
+├── profiles/            profiles, preferences, location, photos
+├── discovery/           the swipe deck
+├── swipes/              likes, passes, matches
+├── chat/                WebSocket chat and message history
+├── safety/              block, report, unmatch, delete account
+└── main.py              wires the modules together
+migrations/              numbered .sql files, run by scripts/migrate.py
+scripts/seed.py          50 demo users, a match with a short chat
+tests/                   pytest (runs in GitHub Actions on every PR)
+frontend/                the Expo app
 ```
+
+Each module has `routes.py` (HTTP) and `service.py` (the only code that touches its tables).
+Modules call each other's service functions, never each other's tables.
+
+## Run it
+
+You need Docker, Python 3.13 (what CI uses), and Node 20+. Phones need the **Expo Go** app.
+
+**1. Database and Redis**
+```bash
+cp .env.example .env          # then edit it (see step 2)
+docker compose up -d
+```
+
+**2. Backend**
+
+In `.env`, set `JWT_SECRET` (the comment shows how to generate one) and
+`PUBLIC_BASE_URL=http://<your-computer-ip>:8000`. Find the IP with `ipconfig` (Windows) or `ip addr` / `ifconfig`.
+```bash
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python scripts/migrate.py
+python scripts/seed.py --lat <latitude> --lng <longitude>    # where you'll demo, see below
+fastapi run app/main.py --host 0.0.0.0     # 0.0.0.0 so phones on the network can reach it
+```
+
+**3. App**
+```bash
+cd frontend
+echo "EXPO_PUBLIC_API_URL=http://<your-computer-ip>:8000" > .env     # http:// is required
+npm install
+npx expo start -c
+```
+Scan the QR code with Expo Go (Android) or the Camera app (iPhone), or press `w` for the web preview.
+Set `EXPO_PUBLIC_DEMO=1` in `frontend/.env` to click through the screens without a backend.
+
+**Tests:** `pytest` (needs the database from step 1; it uses a separate `spark_test` database).
+
+## Demo checklist
+
+1. **One network.** Laptop and phones on the same Wi-Fi or phone hotspot. Campus Wi-Fi often blocks
+   device-to-device traffic, so a hotspot is safer.
+2. **Laptop IP** goes in both `.env` (`PUBLIC_BASE_URL`) and `frontend/.env` (`EXPO_PUBLIC_API_URL`).
+   Restart both after changing it (`npx expo start -c`).
+3. **Seed around the demo room**, so new accounts made there see people nearby:
+   `python scripts/seed.py --lat 46.52 --lng -84.35` (Sault Ste. Marie; use your own location if you're elsewhere).
+   The seed users are within 10 km of that point.
+4. **Check from a phone's browser:** `http://<laptop-ip>:8000/health` should show `{"status":"ok"}`.
+   If it doesn't, the firewall is blocking port 8000.
+5. **Accounts** (password `password123`): `alice@seed.example.com` and `bob@seed.example.com`
+   are already matched with a short chat. Several seed users already like Alice, so liking
+   the first cards in her deck makes a match.
+
+**Suggested flow** (two phones):
+sign up a new user on phone 1 (profile, photos, location) → sign in as Alice on phone 2 →
+Alice likes a Super Liker → "It's a Match!" → **Send a message** → chat live with Bob from
+phone 1 (sign in as Bob there) → ••• menu → report / block / unmatch, and watch the other
+phone's chat close.
+
+**Re-running the demo:** `python scripts/seed.py` again resets every seed account.
