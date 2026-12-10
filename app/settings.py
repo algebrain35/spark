@@ -15,7 +15,3 @@ def _required(name: str) -> str:
 DATABASE_URL = _required("DATABASE_URL")
 REDIS_URL = _required("REDIS_URL")
 JWT_SECRET = _required("JWT_SECRET")
-
-# Address phones use to reach this server, for photo links, uses your computer's IP
-PUBLIC_URL = os.environ.get("PUBLIC_URL", "http://localhost:8000").rstrip("/")
-

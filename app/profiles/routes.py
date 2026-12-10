@@ -1,10 +1,12 @@
 from datetime import date
 from typing import Literal
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, Path, Response, UploadFile, status
+
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, Field, field_validator, model_validator
+
 from app import auth
-from app.profiles import service, storage
+from app.profiles import service
 
 router = APIRouter(prefix="/profiles", tags=["profiles"])
 
@@ -83,41 +85,3 @@ async def save_my_location(body: LocationIn, user_id: UUID = Depends(auth.curren
     except service.ProfileMissing:
         raise HTTPException(status.HTTP_409_CONFLICT, PROFILE_FIRST)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-# for photos
-Position = Path(ge=0, le=service.MAX_PHOTOS - 1)
-@router.post("/me/photos")
-async def upload_photo(file: UploadFile, user_id: UUID = Depends(auth.current_user_id)):
-    """Sends one photo in a field called "file". It goes after the user's last photo and returns the updated profile."""
-    data = await file.read(storage.MAX_BYTES + 1)
-    if len(data) > storage.MAX_BYTES:
-        raise HTTPException(413, "Error: Photos must be 5 MB or smaller")
-    extension = storage.image_type(data)
-    if extension is None:
-        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "Error: Photos must be JPEG, PNG or WebP")
-    try:
-        await service.add_photo(user_id, data, extension)
-    except service.ProfileMissing:
-        raise HTTPException(status.HTTP_409_CONFLICT, PROFILE_FIRST)
-    except service.TooManyPhotos:
-        raise HTTPException(status.HTTP_409_CONFLICT, f"You can have up to {service.MAX_PHOTOS} photos")
-    return await service.get_profile(user_id)
-
-@router.delete("/me/photos/{position}")
-async def delete_photo(position: int = Position, user_id: UUID = Depends(auth.current_user_id)):
-    """returns the updated profile."""
-    try:
-        await service.delete_photo(user_id, position)
-    except service.PhotoMissing:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No photo is at that position")
-    return await service.get_profile(user_id)
-
-@router.put("/me/photos/{position}/main")
-async def make_main_photo(position: int = Position, user_id: UUID = Depends(auth.current_user_id)):
-    """returns the updated profile."""
-    try:
-        await service.make_main_photo(user_id, position)
-    except service.PhotoMissing:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No photo is at that position")
-    return await service.get_profile(user_id)
-
