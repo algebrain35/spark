@@ -1,6 +1,8 @@
 // Calls to the Spark backend.
 // The server address comes from EXPO_PUBLIC_API_URL in frontend/.env.
 // With EXPO_PUBLIC_DEMO=1 the app uses the pretend server in demo-server.ts instead.
+import { Platform } from 'react-native';
+
 import { DEMO_MODE, demoRequest } from '@/lib/demo-server';
 
 const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000';
@@ -69,7 +71,11 @@ function errorMessage(data: unknown): string {
   return 'Something went wrong. Please try again.';
 }
 
-async function request<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: object): Promise<T> {
+async function request<T>(
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  body?: object,
+): Promise<T> {
   if (DEMO_MODE) {
     try {
       return (await demoRequest(method, path, body)) as T;
@@ -133,6 +139,50 @@ export function saveLocation(latitude: number, longitude: number, timezone: stri
   return request<void>('PUT', '/profiles/me/location', { latitude, longitude, timezone });
 }
 
+// ---- Photos ----
+// The server keeps up to 6 photos per user. A photo is identified by its slot (0-5),
+// and slot 0 is the main photo. Every call returns the updated profile.
+
+/** Upload one picked photo. The server puts it in the first free slot. */
+export async function uploadPhoto(uri: string): Promise<Profile> {
+  if (DEMO_MODE) return request<Profile>('POST', '/profiles/me/photos', { uri });
+
+  const form = new FormData();
+  if (Platform.OS === 'web') {
+    // On the web the picker gives a blob: address, so fetch the actual file first.
+    const blob = await (await fetch(uri)).blob();
+    form.append('file', blob, 'photo.jpg');
+  } else {
+    form.append('file', { uri, name: 'photo.jpg', type: 'image/jpeg' } as unknown as Blob);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/profiles/me/photos`, {
+      method: 'POST',
+      // No Content-Type here: fetch adds it, together with the boundary the server needs.
+      headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+      body: form,
+    });
+  } catch {
+    throw new ApiError(0, "Can't reach the server. Check your connection.");
+  }
+
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(response.status, errorMessage(data));
+  return data as Profile;
+}
+
+/** Delete the photo in a slot; the photos after it move up one slot. */
+export function removePhoto(slot: number) {
+  return request<Profile>('DELETE', `/profiles/me/photos/${slot}`);
+}
+
+/** order lists the current slots in their new order, e.g. [2, 0, 1]. */
+export function reorderPhotos(order: number[]) {
+  return request<Profile>('PUT', '/profiles/me/photos/order', { order });
+}
+
 // ---- Discovery ----
 
 export type DiscoveryCard = {
@@ -173,4 +223,35 @@ export function recordSwipe(targetId: string, direction: SwipeDirection) {
     target_id: targetId,
     direction,
   });
+}
+
+// ---- Matches ----
+export type Match = {
+  match_id: string;
+  user_id: string; // the other person
+  name: string | null;
+  photo: string | null; // their first photo
+  created_at: string;
+};
+export function getMatches() {
+  return request<Match[]>('GET', '/matches');
+}
+
+
+// ---- Chat ----
+
+export type ChatMessage = { id: string; sender_id: string; body: string; read_at: string | null };
+
+/**
+ * A match's messages, oldest first. With no cursor: the newest 100.
+ * `before` loads older messages when scrolling up; `after` catches up after a reconnect.
+ */
+export function getMessages(matchId: string, cursor: { before?: string; after?: string } = {}) {
+  const query = cursor.before ? `?before=${cursor.before}` : cursor.after ? `?after=${cursor.after}` : '';
+  return request<ChatMessage[]>('GET', `/matches/${matchId}/messages${query}`);
+}
+
+/** Address of the live chat connection, signed in as the current user. */
+export function chatSocketUrl() {
+  return `${API_URL.replace(/^http/, 'ws')}/ws?token=${encodeURIComponent(authToken ?? '')}`;
 }

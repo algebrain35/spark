@@ -1,3 +1,5 @@
+# Pinned so CI and every laptop install the same, tested versions.
+# Upgrade on purpose, in a PR of its own, and let CI check it.
 fastapi[standard]==0.165.2
 starlette==1.10.0
 pydantic==2.14.4
@@ -9,7 +11,8 @@ redis==8.2.0
 argon2-cffi==25.1.0
 pyjwt==2.15.1
 python-dotenv==1.2.4
-tzdata==2026.6                 # time zones on Windows (from #55)
+tzdata==2026.6                 # time zone data on Windows (zoneinfo needs it there)
+pillow==13.0.0                 # re-encodes uploaded photos, dropping GPS metadata
 
 # tests
 pytest==9.2.0
