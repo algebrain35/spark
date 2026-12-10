@@ -74,6 +74,18 @@ async def publish_match_unmatched(match_id: UUID, user_a: UUID, user_b: UUID) ->
 
 # ----------------------------------------------------------------------------- swiping
 
+async def end_match(conn, user_id: UUID, other_id: UUID) -> UUID | None:
+    user_a, user_b = sorted((user_id, other_id))
+    return await conn.fetchval(
+        "UPDATE matches SET unmatched_at = now() "
+        "WHERE user_a = $1 AND user_b = $2 AND unmatched_at IS NULL RETURNING id",
+        user_a, user_b,
+    )
+async def announce_unmatch(match_id: UUID, a: UUID, b: UUID) -> None:
+    try:
+        await publish_match_unmatched(match_id, *sorted((a, b)))
+    except Exception:
+        log.exception("could not publish match.unmatched for %s", match_id)
 async def _check_limit(swiper_id: UUID, direction: str) -> None:
     """D8 + D14: count today's likes and Super Likes in the swiper's own time zone."""
     if direction not in DAILY_LIMITS:
@@ -192,3 +204,6 @@ async def list_matches(user_id: UUID) -> list[dict]:
         }
         for row in rows
     ]
+
+
+

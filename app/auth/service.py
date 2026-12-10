@@ -45,5 +45,8 @@ async def is_active_user(user_id: UUID) -> bool:
         "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL)", user_id
     )
 
-    
-    
+
+async def delete_user(user_id: UUID) -> None:
+    """Hard-delete the account (D9). Foreign keys cascade to profiles, photos, swipes,
+    matches and messages; reports keep the row with reported_id set to NULL."""
+    await db.execute("DELETE FROM users WHERE id = $1", user_id)

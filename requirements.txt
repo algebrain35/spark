@@ -11,6 +11,7 @@ redis==8.2.0
 argon2-cffi==25.1.0
 pyjwt==2.15.1
 python-dotenv==1.2.4
+tzdata==2026.6                 # time zone data on Windows (zoneinfo needs it there)
 pillow==13.0.0                 # re-encodes uploaded photos, dropping GPS metadata
 
 # tests
