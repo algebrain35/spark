@@ -1,8 +1,6 @@
-"""
-Safety module owns the blocks and reports tables, ending a match changes the matches table, which swipes owns, so it goes through"""
-
+"""Safety module owns the blocks and reports tables. Ending a match changes the matches table, which swipes owns, so it goes through"""
 from uuid import UUID
-from app import profiles, swipes
+from app import swipes
 from app.auth.service import delete_user, is_active_user
 from app.db import db
 class InvalidTarget(Exception):
@@ -22,11 +20,14 @@ async def _check_target(user_id: UUID, target_id: UUID) -> None:
         raise InvalidTarget()
 async def block(blocker_id: UUID, blocked_id: UUID) -> None:
     await _check_target(blocker_id, blocked_id)
-    await db.execute(
-        "INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-        blocker_id, blocked_id,
-    )
-    await swipes.end_match(blocker_id, blocked_id)
+    async with db.acquire() as conn, conn.transaction():
+        await conn.execute(
+            "INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+            blocker_id, blocked_id,
+        )
+        match_id = await swipes.end_match(conn, blocker_id, blocked_id)
+    if match_id:
+        await swipes.announce_unmatch(match_id, blocker_id, blocked_id)
 async def report(reporter_id: UUID, reported_id: UUID, reason: str, details: str) -> UUID:
     await _check_target(reporter_id, reported_id)
     return await db.fetchval(
@@ -34,16 +35,19 @@ async def report(reporter_id: UUID, reported_id: UUID, reason: str, details: str
         "VALUES ($1, $2, $3, $4) RETURNING id",
         reporter_id, reported_id, reason, details,
     )
-
 async def unmatch(user_id: UUID, match_id: UUID) -> bool:
     partner_id = await swipes.get_active_partner(match_id, user_id)
     if partner_id is None:
         return False
-    await swipes.end_match(user_id, partner_id)
+    async with db.acquire() as conn, conn.transaction():
+        ended = await swipes.end_match(conn, user_id, partner_id)
+    if ended is None:
+        return False
+    await swipes.announce_unmatch(ended, user_id, partner_id)
     return True
 async def delete_account(user_id: UUID) -> None:
-    for match in await swipes.list_matches(user_id):
-        await swipes.end_match(user_id, match["user_id"])
-    keys = await profiles.photo_keys(user_id)
+    open_matches = await swipes.list_matches(user_id)   # reads before the rows are deleted
     await delete_user(user_id)
-    profiles.delete_photo_files(keys)
+    for match in open_matches:
+        await swipes.announce_unmatch(match["match_id"], user_id, match["user_id"])
+
