@@ -1,6 +1,6 @@
 """Safety module owns the blocks and reports tables. Ending a match changes the matches table, which swipes owns, so it goes through"""
 from uuid import UUID
-from app import swipes
+from app import profiles, swipes
 from app.auth.service import delete_user, is_active_user
 from app.db import db
 class InvalidTarget(Exception):
@@ -48,6 +48,6 @@ async def unmatch(user_id: UUID, match_id: UUID) -> bool:
 async def delete_account(user_id: UUID) -> None:
     open_matches = await swipes.list_matches(user_id)   # reads before the rows are deleted
     await delete_user(user_id)
+    profiles.delete_photo_files(user_id)                  # the rows are gone; now the files
     for match in open_matches:
         await swipes.announce_unmatch(match["match_id"], user_id, match["user_id"])
-

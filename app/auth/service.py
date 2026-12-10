@@ -43,12 +43,10 @@ async def is_active_user(user_id: UUID) -> bool:
     """True if the account exists and isn't deleted. Other modules use this instead of reading users."""
     return await db.fetchval(
         "SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND deleted_at IS NULL)", user_id
+    )
 
-)
 
 async def delete_user(user_id: UUID) -> None:
-        await db.execute("DELETE FROM users WHERE id = $1", user_id)
-
-
-    
-    
+    """Hard-delete the account (D9). Foreign keys cascade to profiles, photos, swipes,
+    matches and messages; reports keep the row with reported_id set to NULL."""
+    await db.execute("DELETE FROM users WHERE id = $1", user_id)

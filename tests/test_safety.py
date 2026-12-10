@@ -66,3 +66,17 @@ async def test_safety_needs_a_token(client):
     assert (await client.post("/reports", json={"user_id": NOBODY, "reason": "spam"})).status_code == 401
     assert (await client.post(f"/matches/{NOBODY}/unmatch")).status_code == 401
     assert (await client.delete("/account")).status_code == 401
+
+
+async def test_delete_account_removes_photo_files(client):                  # D9
+    from pathlib import Path
+
+    from app.settings import UPLOAD_DIR
+    from tests.test_profiles import png
+
+    headers, user_id = await make_user(client, "hooriya@test.dev")
+    assert (await client.post("/profiles/me/photos", headers=headers, files=png())).status_code == 201
+    folder = Path(UPLOAD_DIR) / user_id
+    assert any(folder.iterdir())                                            # the file is on disk
+    assert (await client.delete("/account", headers=headers)).status_code == 204
+    assert not folder.exists()

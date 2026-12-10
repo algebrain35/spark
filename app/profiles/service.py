@@ -4,6 +4,7 @@ Other modules call these functions; they never query those tables (spec design r
 """
 
 from datetime import date
+import shutil
 from io import BytesIO
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -246,3 +247,9 @@ async def reorder_photos(user_id: UUID, order: list[int]) -> None:
             await conn.execute(
                 "UPDATE photos SET position = $1 WHERE id = $2", new_position, id_at[old_position]
             )
+
+
+def delete_photo_files(user_id: UUID) -> None:
+    """Remove every uploaded photo file for a user (account deletion, D9).
+    Uploads are stored as <user_id>/<random>.jpg, so this is one folder."""
+    shutil.rmtree(UPLOAD_PATH / str(user_id), ignore_errors=True)
