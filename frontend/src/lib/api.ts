@@ -175,6 +175,19 @@ export function recordSwipe(targetId: string, direction: SwipeDirection) {
   });
 }
 
+// ---- Matches ----
+export type Match = {
+  match_id: string;
+  user_id: string; // the other person
+  name: string | null;
+  photo: string | null; // their first photo
+  created_at: string;
+};
+export function getMatches() {
+  return request<Match[]>('GET', '/matches');
+}
+
+
 // ---- Chat ----
 
 export type ChatMessage = { id: string; sender_id: string; body: string; read_at: string | null };
