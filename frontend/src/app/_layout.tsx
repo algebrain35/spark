@@ -12,6 +12,7 @@ import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { PrimaryButton } from '@/components/primary-button';
 import { Brand, Space, Type } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -23,12 +24,14 @@ const sparkTheme = {
 
 export default function RootLayout() {
   return (
-    <ThemeProvider value={sparkTheme}>
-      <StatusBar style="light" />
-      <AuthProvider>
-        <RootNavigator />
-      </AuthProvider>
-    </ThemeProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ThemeProvider value={sparkTheme}>
+        <StatusBar style="light" />
+        <AuthProvider>
+          <RootNavigator />
+        </AuthProvider>
+      </ThemeProvider>
+    </GestureHandlerRootView>
   );
 }
 
@@ -69,6 +72,7 @@ function RootNavigator() {
           <Stack.Screen name="edit/profile" options={{ ...editScreen, title: 'Edit Profile' }} />
           <Stack.Screen name="edit/photos" options={{ ...editScreen, title: 'Photos' }} />
           <Stack.Screen name="edit/preferences" options={{ ...editScreen, title: 'Discovery Settings' }} />
+          <Stack.Screen name="chat/[matchId]" options={{ ...editScreen, presentation: 'card', title: 'Chat' }} />
         </Stack.Protected>
       </Stack>
 

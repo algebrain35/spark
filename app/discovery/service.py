@@ -37,6 +37,8 @@ JOIN users u        ON u.id = c.user_id AND u.deleted_at IS NULL
 LEFT JOIN swipes liked
        ON liked.swiper_id = c.user_id AND liked.swiped_id = me.user_id AND liked.direction <> 'pass'
 WHERE c.location IS NOT NULL
+  -- Exclude profiles already loaded into the client's deck.
+  AND NOT (c.user_id = ANY($3::uuid[]))
   -- each within the other's maximum distance
   AND ST_DWithin(c.location, me.location, LEAST(me.max_distance_km, cp.max_distance_km) * 1000)
   -- each fits the other's age and gender preferences
@@ -91,13 +93,18 @@ def order_deck(candidates: list, size: int = BATCH_SIZE) -> list:
     return deck
 
 
-async def build_deck(user_id: UUID) -> list[dict]:
+async def build_deck(
+    user_id: UUID,
+    excluded_ids: list[UUID] | None = None,
+) -> list[dict]:
     has_location = await db.fetchval(
         "SELECT location IS NOT NULL FROM profiles WHERE user_id = $1", user_id)
     if not has_location:
         raise DeckUnavailable()
 
-    candidates = await db.fetch(CANDIDATES_QUERY, user_id, CANDIDATES)
+    candidates = await db.fetch(
+        CANDIDATES_QUERY, user_id, CANDIDATES, excluded_ids or []
+    )
     deck = order_deck(candidates)
 
     photo_rows = await db.fetch(

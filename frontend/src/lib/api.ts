@@ -56,6 +56,15 @@ export function setAuthToken(token: string | null) {
 function errorMessage(data: unknown): string {
   const detail = (data as { detail?: unknown } | null)?.detail;
   if (typeof detail === 'string') return detail;
+
+  if (
+  detail &&
+  typeof detail === 'object' &&
+  'message' in detail &&
+  typeof detail.message === 'string'
+) {
+  return detail.message;
+}
   if (Array.isArray(detail) && detail[0]?.msg) {
     return String(detail[0].msg).replace('Value error, ', '');
   }
@@ -172,4 +181,64 @@ export function removePhoto(slot: number) {
 /** order lists the current slots in their new order, e.g. [2, 0, 1]. */
 export function reorderPhotos(order: number[]) {
   return request<Profile>('PUT', '/profiles/me/photos/order', { order });
+}
+
+// ---- Discovery ----
+
+export type DiscoveryCard = {
+  user_id: string;
+  name: string;
+  age: number;
+  bio: string;
+  distance: string;
+  photos: string[];
+  super_liked_you: boolean;
+};
+
+export function getDiscoveryDeck(excludedIds: string[] = []) {
+  const query = excludedIds
+    .map(id => `excluded_ids=${encodeURIComponent(id)}`)
+    .join('&');
+
+  const path = `/discovery/deck${query ? `?${query}` : ''}`;
+
+  return request<{ cards: DiscoveryCard[] }>('GET', path);
+}
+
+// ---- Swipes ----
+
+export type SwipeDirection = 'like' | 'pass' | 'super_like';
+
+export type SwipeResult = {
+  matched: boolean;
+  match: {
+    match_id: string;
+    user_id: string;
+    created_at: string;
+  } | null;
+};
+
+export function recordSwipe(targetId: string, direction: SwipeDirection) {
+  return request<SwipeResult>('POST', '/swipes', {
+    target_id: targetId,
+    direction,
+  });
+}
+
+// ---- Chat ----
+
+export type ChatMessage = { id: string; sender_id: string; body: string; read_at: string | null };
+
+/**
+ * A match's messages, oldest first. With no cursor: the newest 100.
+ * `before` loads older messages when scrolling up; `after` catches up after a reconnect.
+ */
+export function getMessages(matchId: string, cursor: { before?: string; after?: string } = {}) {
+  const query = cursor.before ? `?before=${cursor.before}` : cursor.after ? `?after=${cursor.after}` : '';
+  return request<ChatMessage[]>('GET', `/matches/${matchId}/messages${query}`);
+}
+
+/** Address of the live chat connection, signed in as the current user. */
+export function chatSocketUrl() {
+  return `${API_URL.replace(/^http/, 'ws')}/ws?token=${encodeURIComponent(authToken ?? '')}`;
 }

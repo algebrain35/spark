@@ -1,10 +1,19 @@
-fastapi[standard]
-asyncpg
-redis
-argon2-cffi
-pyjwt
-python-dotenv
-pytest
-httpx
-pytest-asyncio
-pillow
+# Pinned so CI and every laptop install the same, tested versions.
+# Upgrade on purpose, in a PR of its own, and let CI check it.
+fastapi[standard]==0.165.2
+starlette==1.10.0
+pydantic==2.14.4
+uvicorn==0.56.0
+opentelemetry-api==1.46.1
+opentelemetry-sdk==1.46.1
+asyncpg==0.32.0
+redis==8.2.0
+argon2-cffi==25.1.0
+pyjwt==2.15.1
+python-dotenv==1.2.4
+pillow==13.0.0                 # re-encodes uploaded photos, dropping GPS metadata
+
+# tests
+pytest==9.2.0
+pytest-asyncio==1.5.0
+httpx==0.29.0
