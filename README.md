@@ -88,9 +88,12 @@ Set `EXPO_PUBLIC_DEMO=1` in `frontend/.env` to click through the screens without
    the first cards in her deck makes a match.
 
 **Suggested flow** (two phones):
-sign up a new user on phone 1 (profile, photos, location) → sign in as Alice on phone 2 →
-Alice likes a Super Liker → "It's a Match!" → **Send a message** → chat live with Bob from
-phone 1 (sign in as Bob there) → ••• menu → report / block / unmatch, and watch the other
-phone's chat close.
+1. **Phone 1:** sign up a new account to show setup (profile, photos, location), then swipe a few cards.
+2. **Phone 2:** sign in as Alice and like the first card (a Super Liker). "It's a Match!" appears.
+   Tap **Send a message** and say hi.
+3. **Phone 1:** sign out, sign in as Bob, open **Matches → Alice**. On phone 2, Alice opens
+   **Matches → Bob**. Messages now appear live on both phones.
+4. On either phone, tap **•••** to show report, block and unmatch. After an unmatch, the other
+   phone's chat says it has ended and closes.
 
 **Re-running the demo:** `python scripts/seed.py` again resets every seed account.
